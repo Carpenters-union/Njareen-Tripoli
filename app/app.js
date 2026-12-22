@@ -73,33 +73,85 @@
     };
   }
   /* تصغير الصورة قبل الإرسال: نخفض الجودة أولًا، ثم الأبعاد، حتى تنزل عن الحد المحدد في fields.js */
-  const shrink = (file, max, kb) => new Promise((res, rej) => {
-    const u = URL.createObjectURL(file), im = new Image(), limit = kb * 1024 * 4 / 3;
-    im.onload = () => {
-      URL.revokeObjectURL(u); let best = "";
-      const c = document.createElement("canvas"), g = c.getContext("2d"), type = (() => { const t = document.createElement("canvas"); t.width = t.height = 1; return t.toDataURL("image/webp").startsWith("data:image/webp") ? "image/webp" : "image/jpeg"; })();
-      for (const side of [max, max * .85, max * .7, max * .55]) {
-        const k = Math.min(1, side / Math.max(im.width, im.height)); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
-        g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = "high"; g.drawImage(im, 0, 0, c.width, c.height);
-        for (const q of [.7, .6, .5, .42]) { best = c.toDataURL(type, q); if (best.length <= limit) return res(best); }
-      }
-      res(best);
-    };
+  const webp = (() => { try { const t = document.createElement("canvas"); t.width = t.height = 1; return t.toDataURL("image/webp").startsWith("data:image/webp"); } catch { return false; } })();
+  function compress(src, w, h0, { max, kb }) {
+    const c = document.createElement("canvas"), g = c.getContext("2d"), limit = kb * 1024 * 4 / 3; let best = "";
+    for (const side of [max, max * .85, max * .7, max * .55]) {
+      const k = Math.min(1, side / Math.max(w, h0)); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h0 * k));
+      g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = "high"; g.drawImage(src, 0, 0, c.width, c.height);
+      for (const q of [.7, .6, .5, .42]) { best = c.toDataURL(webp ? "image/webp" : "image/jpeg", q); if (best.length <= limit) return best; }
+    }
+    return best;
+  }
+  const shrink = (file, p) => new Promise((res, rej) => {
+    const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => { try { res(compress(im, im.width, im.height, p)); } catch (e) { rej(e); } URL.revokeObjectURL(u); };
     im.onerror = () => { URL.revokeObjectURL(u); rej(); }; im.src = u;
   });
+  const sizeOf = d => Math.max(1, Math.round(d.split(",")[1].length * 3 / 4 / 1024));
+
+  /* ---------- الكاميرا داخل التطبيق ---------- */
+  function camera(p, use) {
+    let stream = null, closed = false, side = "environment", light = false, shot = "";
+    const el = document.createElement("div"); el.className = "cam"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", p.label);
+    el.innerHTML = `<div class="ctop"><b>${h(p.label)}</b><button data-c="close" aria-label="إغلاق الكاميرا">×</button></div><div class="cview"><video playsinline muted autoplay></video><img alt="" hidden><p class="cmsg" role="status">جارٍ تشغيل الكاميرا…</p></div>
+      <p class="chint">${p.k === "photo_front" ? "اجعل واجهة الورشة كاملة في الصورة" : "قرّب الورقة حتى تملأ الشاشة، في إضاءة جيدة"}</p>
+      <div class="cbar live"><button data-c="light" hidden>الإضاءة</button><button class="shut" data-c="shot" aria-label="التقاط الصورة" disabled></button><button data-c="flip">تبديل الكاميرا</button></div>
+      <div class="cbar done" hidden><button class="btn ghost" data-c="again">إعادة</button><button class="btn honey" data-c="use">استعمال الصورة</button></div>`;
+    document.body.append(el); document.body.style.overflow = "hidden";
+    const q = x => el.querySelector(x), v = q("video"), msg = q(".cmsg"), shut = q(".shut"), pic = q(".cview img"), hint = q(".chint"), hintText = hint.textContent;
+    const stop = () => { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; };
+    const end = () => { if (closed) return; closed = true; stop(); el.remove(); document.body.style.overflow = ""; removeEventListener("popstate", end); document.removeEventListener("visibilitychange", hide); removeEventListener("keydown", esc); };
+    const back = () => { if (!closed) { end(); history.back(); } };
+    const hide = () => { if (document.hidden) stop(); else if (!shot && !closed) start(); }, esc = e => { if (e.key === "Escape") back(); };
+    /* زر الرجوع في الهاتف يغلق الكاميرا ولا يخرج من التطبيق */
+    history.pushState({ cam: 1 }, ""); addEventListener("popstate", end); document.addEventListener("visibilitychange", hide); addEventListener("keydown", esc);
+    const failed = e => {
+      const n = e && e.name; shut.disabled = true; v.hidden = true; msg.hidden = false; hint.textContent = ""; q(".live").hidden = true;
+      msg.innerHTML = `${n === "NotAllowedError" || n === "SecurityError" ? "لم يُسمح للتطبيق باستعمال الكاميرا. اسمح بها من إعدادات الموقع في المتصفح، أو استعمل كاميرا الهاتف." : n === "NotFoundError" || n === "OverconstrainedError" ? "لم نجد كاميرا في هذا الجهاز." : n === "NotReadableError" ? "الكاميرا مشغولة بتطبيق آخر. أغلقه ثم أعد المحاولة." : "تعذر تشغيل الكاميرا داخل التطبيق."}<label class="btn honey">فتح كاميرا الهاتف<input type="file" accept="image/*" capture="environment"></label>`;
+      msg.querySelector("input").onchange = async ev => { const f = ev.target.files[0]; if (!f) return; try { show(await shrink(f, p)); } catch { msg.firstChild.textContent = "تعذر فتح هذه الصورة. جرّب مرة أخرى."; } };
+    };
+    async function start() {
+      stop(); shut.disabled = true; v.hidden = false; pic.hidden = true; msg.hidden = false; msg.textContent = "جارٍ تشغيل الكاميرا…"; light = false; hint.textContent = hintText; q(".live").hidden = false; q(".done").hidden = true;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return failed();
+      try {
+        const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: side }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+        if (closed || document.hidden) { st.getTracks().forEach(t => t.stop()); return; }
+        if (stream) stop(); stream = st; v.srcObject = st; await v.play(); msg.hidden = true; shut.disabled = false; shut.focus();
+        const cap = st.getVideoTracks()[0].getCapabilities?.() || {}; q("[data-c=light]").hidden = !cap.torch;
+      } catch (e) { if (!closed) failed(e); }
+    }
+    function show(data) {
+      shot = data; stop(); v.hidden = true; msg.hidden = true; pic.src = data; pic.hidden = false; q(".live").hidden = true; q(".done").hidden = false;
+      hint.textContent = `${p.k === "photo_front" ? "" : "تأكد أن الكتابة مقروءة. "}الحجم بعد الضغط: ${sizeOf(data)} كيلوبايت`; q("[data-c=use]").focus();
+    }
+    el.onclick = async e => {
+      const a = e.target.closest("[data-c]")?.dataset.c;
+      if (a === "close") back();
+      if (a === "flip") { side = side === "environment" ? "user" : "environment"; start(); }
+      if (a === "light") { light = !light; try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: light }] }); } catch { light = false; } }
+      if (a === "shot" && v.videoWidth) { shut.disabled = true; show(compress(v, v.videoWidth, v.videoHeight, p)); }
+      if (a === "again") { shot = ""; hint.textContent = hintText; q(".live").hidden = false; q(".done").hidden = true; start(); }
+      if (a === "use") { const d = shot; back(); use(d); }
+    };
+    start();
+  }
   function review(err) {
     wipe(); const d = draft.data;
-    const photos = PHOTOS.map(p => { const img = draft.photos[p.k], had = d[p.k]; return `<div class="photo">${img ? `<img src="${img}" alt="${h(p.label)}">` : ""}<div><b>${h(p.label)}</b><div class="pick"><label class="btn ghost">${img || had ? "إعادة التقاط" : "التقاط صورة"}<input type="file" accept="image/*" capture="environment" data-photo="${p.k}" aria-label="التقاط ${h(p.label)}"></label><label class="btn ghost">من المعرض<input type="file" accept="image/*" data-photo="${p.k}" aria-label="اختيار ${h(p.label)} من المعرض"></label></div>${img || had ? `<button class="del" data-del="${p.k}">حذف</button>` : ""}${had && !img ? `<small>صورة مرفقة سابقًا</small>` : ""}</div></div>`; }).join("");
+    const photos = PHOTOS.map(p => { const img = draft.photos[p.k], had = d[p.k]; return `<div class="photo">${img ? `<img src="${img}" alt="${h(p.label)}">` : ""}<div><b>${h(p.label)}</b><div class="pick"><button class="btn ${img || had ? "ghost" : ""}" data-cam="${p.k}" aria-label="التقاط ${h(p.label)}">${img || had ? "إعادة التقاط" : "التقاط صورة"}</button><label class="btn ghost">من المعرض<input type="file" accept="image/*" data-photo="${p.k}" aria-label="اختيار ${h(p.label)} من المعرض"></label></div>${img || had ? `<button class="del" data-del="${p.k}">حذف</button>` : ""}${img ? `<small>الحجم: ${sizeOf(img)} كيلوبايت</small>` : had ? `<small>صورة مرفقة سابقًا</small>` : ""}</div></div>`; }).join("");
     const rev = STEPS.map((s, i) => `<section class="rev"><h3>${h(s.title)}<button data-go="${i}" aria-label="تعديل ${h(s.title)}">تعديل</button></h3><dl>${s.fields.map(f => `<dt>${h(f.label)}</dt><dd>${h(U.show(f, d))}</dd>`).join("")}</dl></section>`).join("");
     root.innerHTML = frame(STEPS.length, "الصور والمراجعة", `${err ? `<p class="note bad" role="alert">${h(err)}</p>` : ""}${photos}${rev}
       <label class="agree"><input type="checkbox" id="agree" ${draft.agree ? "checked" : ""}><span>أقر بصحة هذه البيانات، وأوافق على أن تحفظها نقابة النجارين وتستعملها في أعمالها وتقاريرها.</span></label><p class="err" id="ag" role="alert"></p>`, draft.editing ? "إرسال التعديلات" : "إرسال التسجيل");
     window.scrollTo(0, 0);
+    const put = (k, data) => { draft.photos[k] = data; delete d[k]; keep(); const y = scrollY; review(); scrollTo(0, y); };
     root.onchange = async e => {
       if (e.target.id === "agree") { draft.agree = e.target.checked; root.querySelector("#ag").textContent = ""; keep(); }
       const k = e.target.dataset.photo, f = e.target.files && e.target.files[0];
-      if (k && f) { try { draft.photos[k] = await shrink(f, ...(({ max, kb }) => [max, kb])(PHOTOS.find(p => p.k === k))); delete d[k]; keep(); const y = scrollY; review(); scrollTo(0, y); } catch { toast("تعذر فتح هذه الصورة. جرّب صورة أخرى بصيغة JPG."); } }
+      if (k && f) { try { put(k, await shrink(f, PHOTOS.find(p => p.k === k))); } catch { toast("تعذر فتح هذه الصورة. جرّب صورة أخرى بصيغة JPG."); } }
     };
     root.onclick = async e => {
+      const cam = e.target.closest("[data-cam]")?.dataset.cam;
+      if (cam) return camera(PHOTOS.find(p => p.k === cam), data => put(cam, data));
       const g = e.target.closest("[data-go]"), x = e.target.closest("[data-del]");
       if (g) return step(Number(g.dataset.go));
       if (x) { delete draft.photos[x.dataset.del]; delete d[x.dataset.del]; keep(); const y = scrollY; review(); return scrollTo(0, y); }
