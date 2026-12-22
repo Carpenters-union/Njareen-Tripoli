@@ -1,0 +1,98 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isStaff() { return signedIn() && exists(/databases/$(database)/documents/staff/$(request.auth.uid)); }
+    function isAdmin() { return isStaff() && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == 'admin'; }
+
+    function validData(d) {
+      return d is map
+        && d.keys().hasOnly(['name','owner','national_id','phone','whatsapp','municipality','area','address','gps','activities','founded','space','tenure','power','generator','w_libyan','w_foreign','w_trainee','machines','license_no','license_expiry','commercial_reg','safety','needs','notes','photo_front','photo_license'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 80
+        && d.owner is string && d.owner.size() > 0 && d.owner.size() <= 80
+        && d.national_id is string && d.national_id.matches('^[0-9]{12}$')
+        && d.phone is string && d.phone.matches('^09[0-9]{8}$')
+        && d.municipality is string && d.municipality.size() > 0 && d.municipality.size() <= 60
+        && d.activities is list && d.activities.size() > 0 && d.activities.size() <= 30
+        && validMore(d);
+    }
+    function validMore(d) {
+      return d.get('needs', []) is list && d.get('needs', []).size() <= 30
+        && d.get('safety', []) is list && d.get('safety', []).size() <= 30
+        && d.get('machines', {}) is map && d.get('machines', {}).size() <= 40
+        && d.get('w_libyan', 0) is int && d.get('w_foreign', 0) is int && d.get('w_trainee', 0) is int
+        && d.get('area', '') is string && d.get('area', '').size() <= 80
+        && d.get('address', '') is string && d.get('address', '').size() <= 200
+        && d.get('notes', '') is string && d.get('notes', '').size() <= 500
+        && d.get('license_no', '') is string && d.get('license_no', '').size() <= 40
+        && d.get('license_expiry', '') is string && d.get('license_expiry', '').size() <= 10;
+    }
+
+    // لا يقرأ الموظف إلا سجله، ولا يُضاف الموظفون إلا من لوحة Firebase
+    match /staff/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /counters/{name} {
+      allow get, create, update: if isAdmin();
+    }
+
+    match /workshops/{id} {
+      function parent() { return get(/databases/$(database)/documents/workshops/$(id)).data; }
+      function parentAfter() { return getAfter(/databases/$(database)/documents/workshops/$(id)).data; }
+
+      allow get: if signedIn() && (resource == null || resource.data.owner_uid == request.auth.uid || isStaff());
+      allow list: if isStaff();
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['owner_uid','status','admin_note','membership_no','created_at','updated_at','data'])
+        && request.resource.data.owner_uid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.admin_note == ''
+        && request.resource.data.membership_no == null
+        && request.resource.data.created_at == request.time
+        && request.resource.data.updated_at == request.time
+        && validData(request.resource.data.data);
+
+      // صاحب الورشة يعدّل بياناته فقط، ويعود طلبه إلى المراجعة
+      allow update: if signedIn()
+        && resource.data.owner_uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['data','status','admin_note','updated_at'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.admin_note == ''
+        && request.resource.data.updated_at == request.time
+        && validData(request.resource.data.data);
+
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['data','status','admin_note','membership_no','updated_at'])
+        && request.resource.data.status in ['pending','approved','needs_info','rejected']
+        && request.resource.data.updated_at == request.time
+        && validData(request.resource.data.data);
+
+      allow delete: if isAdmin();
+
+      match /photos/{kind} {
+        allow get: if isStaff() || (signedIn() && parent().owner_uid == request.auth.uid);
+        allow create, update: if signedIn()
+          && kind in ['photo_front','photo_license']
+          && parentAfter().owner_uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['src'])
+          && request.resource.data.src is string
+          && request.resource.data.src.size() < 500000
+          && request.resource.data.src.matches('^data:image/jpeg;base64,.*');
+        allow delete: if isAdmin() || (signedIn() && parent().owner_uid == request.auth.uid);
+      }
+
+      // سجل القرارات: يُضاف إليه ولا يُعدّل، ولا يُحذف إلا مع ملف الورشة كاملًا
+      match /events/{event} {
+        allow get, list: if isStaff();
+        allow create: if request.resource.data.at == request.time
+          && request.resource.data.to_status == parentAfter().status
+          && ((isAdmin() && request.resource.data.by_uid == request.auth.uid)
+            || (signedIn() && parent().owner_uid == request.auth.uid && request.resource.data.to_status == 'pending' && request.resource.data.by_name == 'صاحب الورشة'));
+        allow delete: if isAdmin() && !existsAfter(/databases/$(database)/documents/workshops/$(id));
+      }
+    }
+  }
+}

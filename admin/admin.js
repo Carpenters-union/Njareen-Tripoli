@@ -1,0 +1,213 @@
+(function () {
+  const { U, STEPS, PHOTOS, STATUS, LICENSE, FIELDS } = NJ, h = U.h, root = document.getElementById("app"), $ = s => root.querySelector(s);
+  let me = null, rows = [], page = 0, timer = null, open = null, loadedAt = null;
+  const F = { q: "", m: "", s: "", a: "", l: "" }, O = { m: "" }, R = { type: "general", m: "", s: "approved", from: "", to: "" };
+  const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+  const toast = m => { document.querySelector(".toast")?.remove(); const t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); t.textContent = m; document.body.append(t); setTimeout(() => t.remove(), 3500); };
+  const sum = (a, f) => a.reduce((x, y) => x + (Number(f(y)) || 0), 0), pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+  const canEdit = () => me && me.role === "admin";
+
+  /* ---------- الدخول ---------- */
+  const weak = p => !/^\d{6,12}$/.test(p) ? "الرقم السري من 6 إلى 12 رقمًا" : /^(\d)\1+$/.test(p) || "01234567890123456789".includes(p) || "98765432109876543210".includes(p) ? "هذا الرقم سهل التخمين. اختر رقمًا غير متسلسل ولا مكرر" : "";
+  const pinBox = (id, label, ac) => `<div class="field"><label class="l" for="${id}">${label}</label><input class="pin" id="${id}" type="password" ${NJApi.pinOnly || id !== "pw" ? 'inputmode="numeric"' : ""} dir="ltr" autocomplete="${ac}" maxlength="${NJApi.pinOnly || id !== "pw" ? 12 : 72}" required></div>`;
+  const val = id => { const v = document.getElementById(id).value; return NJApi.pinOnly || id !== "pw" ? U.digits(v).trim() : v; };
+  let misses = 0, idle = null;
+  const touch = () => { clearTimeout(idle); if (me) idle = setTimeout(async () => { close(); await NJApi.logout(); me = null; login("أُغلقت المنصة بعد 20 دقيقة دون استعمال. اكتب الرقم السري للعودة."); }, 20 * 60e3); };
+  ["pointerdown", "keydown", "scroll"].forEach(e => document.addEventListener(e, touch, { passive: true }));
+
+  function login(msg) {
+    clearInterval(timer); window.onhashchange = null;
+    const first = !NJApi.hasPin(), email = !NJApi.pinOnly;
+    root.innerHTML = `<div class="login"><form><img class="flag" src="../shared/flag-libya.svg" alt="علم ليبيا"><h1>${first ? "اختر رقمًا سريًا للمنصة" : "دخول إدارة النقابة"}</h1>${first ? `<p class="tipx">من 6 إلى 12 رقمًا. ستكتبه في كل مرة تفتح فيها المنصة.</p>` : ""}
+      ${email ? `<div class="field"><label class="l" for="em">البريد الإلكتروني</label><input id="em" type="email" dir="ltr" autocomplete="username" required></div>` : ""}
+      ${pinBox("pw", "الرقم السري", first ? "new-password" : "current-password")}${first ? pinBox("pw2", "أعد كتابة الرقم السري", "new-password") : ""}
+      <p class="err" role="alert">${h(msg || "")}</p><button class="btn go">${first ? "حفظ الرقم والدخول" : "دخول"}</button>
+      ${!NJApi.live ? `<p class="tipx" style="margin-top:18px">وضع تجريبي: الورش المعروضة وهمية.${first ? "" : ` <button type="button" class="link" id="fg">نسيت الرقم السري؟</button>`}</p>` : ""}</form><div class="pic"><img src="../logo/logo-horizontal-light.svg" alt="نقابة النجارين طرابلس"></div></div>`;
+    $("#pw").focus();
+    if ($("#fg")) $("#fg").onclick = () => { if (confirm("سيُحذف الرقم السري والبيانات التجريبية من هذا المتصفح، ثم تختار رقمًا جديدًا. هل تتابع؟")) { NJApi.forget(); login(); } };
+    $("form").onsubmit = async e => {
+      e.preventDefault(); const b = $(".go"), er = $(".err"), p = val("pw"); er.textContent = "";
+      if (first) { const w = weak(p) || (p !== val("pw2") ? "الرقمان غير متطابقين" : ""); if (w) { er.textContent = w; return; } }
+      b.disabled = true;
+      try { if (first) await NJApi.setPin(p); me = await NJApi.login($("#em")?.value.trim(), p); misses = 0; await start(); touch(); }
+      catch (x) { er.textContent = x.message; $("#pw").value = ""; $("#pw").focus(); if (++misses >= 5) { misses = 0; er.textContent = "خمس محاولات خاطئة. انتظر 30 ثانية."; setTimeout(() => { b.disabled = false; er.textContent = ""; }, 30000); } else b.disabled = false; }
+    };
+  }
+  function changePin() {
+    close(); open = "pin";
+    document.body.insertAdjacentHTML("beforeend", `<div class="veil"></div><form class="drawer" role="dialog" aria-modal="true" aria-label="تغيير الرقم السري"><header><button type="button" class="x" aria-label="إغلاق">×</button><h2>تغيير الرقم السري</h2></header><div class="in">${pinBox("p0", "الرقم السري الحالي", "current-password")}${pinBox("p1", "الرقم السري الجديد", "new-password")}${pinBox("p2", "أعد كتابة الرقم الجديد", "new-password")}<p class="err" role="alert"></p></div><footer><button class="btn">حفظ الرقم الجديد</button></footer></form>`);
+    const D = document.querySelector(".drawer"); D.querySelector(".x").onclick = close; document.querySelector(".veil").onclick = close; document.onkeydown = e => { if (e.key === "Escape") close(); }; D.querySelector("#p0").focus();
+    D.onsubmit = async e => {
+      e.preventDefault(); const er = D.querySelector(".err"), w = weak(val("p1")) || (val("p1") !== val("p2") ? "الرقمان الجديدان غير متطابقين" : ""); er.textContent = w; if (w) return;
+      const b = D.querySelector("footer .btn"); b.disabled = true;
+      try { await NJApi.changePin(val("p0"), val("p1")); close(); toast("تم تغيير الرقم السري"); } catch (x) { er.textContent = x.message; b.disabled = false; }
+    };
+  }
+  async function start() {
+    await refresh(); window.onhashchange = route; clearInterval(timer);
+    timer = setInterval(() => { if (!open && !document.hidden) refresh().then(ch => { if (ch && !/INPUT|SELECT/.test(document.activeElement.tagName)) route(); }).catch(() => {}); }, 60000);
+    route();
+  }
+  async function refresh() { const sig = x => x.map(r => r.id + r.updated_at + r.status).join(), old = sig(rows); rows = await NJApi.list(); loadedAt = new Date(); return old !== sig(rows); }
+
+  /* ---------- الهيكل ---------- */
+  const NAV = { overview: "التحليلات", workshops: "الورش", reports: "التقارير" };
+  function route() {
+    const v = NAV[location.hash.slice(1)] ? location.hash.slice(1) : "overview", wait = rows.filter(r => r.status === "pending").length;
+    root.innerHTML = `${NJApi.live ? "" : `<div class="demo-bar">وضع تجريبي: الورش والأرقام المعروضة وهمية. <button class="btn sm ghost" id="rs">إعادة البيانات التجريبية</button></div>`}
+      <div class="shell"><nav class="side" aria-label="القائمة الرئيسية"><img class="flag" src="../shared/flag-libya.svg" alt="علم ليبيا"><img class="logo" src="../logo/logo-horizontal-light.svg" alt="نقابة النجارين طرابلس">${Object.entries(NAV).map(([k, t]) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ""}>${t}${k === "workshops" && wait ? `<b title="بانتظار المراجعة">${wait}</b>` : ""}</a>`).join("")}
+      <div class="who">${h(me.name)}<br>${me.role === "admin" ? "مدير" : "اطلاع فقط"}<br><button id="cp">تغيير الرقم السري</button><br><button id="out">تسجيل الخروج</button></div></nav><main class="main" id="main"></main></div>`;
+    $("#cp").onclick = changePin;
+    $("#out").onclick = async () => { await NJApi.logout(); me = null; login(); };
+    if ($("#rs")) $("#rs").onclick = async () => { NJApi.reset(); await refresh(); route(); };
+    ({ overview, workshops, reports })[v]();
+  }
+  const muniOpts = v => `<option value="">كل البلديات</option>` + NJ.MUNICIPALITIES.map(m => `<option ${m === v ? "selected" : ""}>${h(m)}</option>`).join("");
+  const mapOpts = (all, map, v) => `<option value="">${all}</option>` + Object.entries(map).map(([k, s]) => `<option value="${k}" ${k === v ? "selected" : ""}>${s.t || s}</option>`).join("");
+
+  /* ---------- الرسوم ---------- */
+  const count = (rs, get) => { const m = {}; rs.forEach(r => [].concat(get(r) || []).forEach(k => m[k] = (m[k] || 0) + 1)); return Object.entries(m).sort((a, b) => b[1] - a[1]); };
+  const hbar = (items, unit, total) => { const mx = Math.max(1, ...items.map(i => i[1])); return items.length ? `<div class="hb">` + items.map(([n, v]) => `<span class="n">${h(n)}</span><span class="t" data-tip="${h(n)}: ${U.num(v)} ${unit}${total ? ` (${pct(v, total)}%)` : ""}"><span class="bar" style="width:${v / mx * 82}%"></span><b>${U.num(v)}</b></span>`).join("") + `</div>` : `<p>لا توجد بيانات بعد.</p>`; };
+  const WK = [["w_libyan", "ليبيون", "var(--c1)"], ["w_foreign", "غير ليبيين", "var(--c2)"], ["w_trainee", "متدربون", "var(--c3)"]];
+  const byMuni = rs => NJ.MUNICIPALITIES.map(m => { const g = rs.filter(r => r.data.municipality === m); return { m, g, w: WK.map(k => sum(g, r => r.data[k[0]])) }; }).filter(x => x.g.length);
+  function workers(rs) {
+    const d = byMuni(rs).map(x => ({ ...x, t: sum(x.w, y => y) })).sort((a, b) => b.t - a.t), mx = Math.max(1, ...d.map(x => x.t));
+    return `<div class="legend">${WK.map(k => `<span><i style="background:${k[2]}"></i>${k[1]}</span>`).join("")}</div><div class="hb">` + d.map(x => `<span class="n">${h(x.m)}</span><span class="t"><span class="stk" style="width:${x.t / mx * 82}%">${x.w.map((v, i) => v ? `<i style="flex:${v};background:${WK[i][2]}" data-tip="${h(x.m)}، ${WK[i][1]}: ${v}"></i>` : "").join("")}</span><b>${U.num(x.t)}</b></span>`).join("") + `</div>`;
+  }
+  function monthly(rs) {
+    const now = new Date(), ms = Array.from({ length: 12 }, (_, i) => { const d = new Date(now.getFullYear(), now.getMonth() - 11 + i, 1); return { y: d.getFullYear(), m: d.getMonth(), n: 0 }; });
+    rs.forEach(r => { const d = new Date(r.created_at), x = ms.find(k => k.y === d.getFullYear() && k.m === d.getMonth()); if (x) x.n++; });
+    const mx = Math.max(1, ...ms.map(x => x.n));
+    return `<div class="cols">${ms.map(x => `<div data-tip="${MONTHS[x.m]} ${x.y}: ${x.n} ورشة">${x.n || ""}<i style="height:${x.n / mx * 86}%"></i></div>`).join("")}</div><div class="colx">${ms.map(x => `<span>${MONTHS[x.m]}</span>`).join("")}</div>`;
+  }
+  const machineItems = rs => NJ.MACHINES.map(m => [m, sum(rs, r => (r.data.machines || {})[m])]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
+  const licItems = rs => { const c = Object.fromEntries(count(rs, r => U.license(r.data))); return Object.keys(LICENSE).filter(k => c[k]).map(k => [LICENSE[k].t, c[k]]); };
+  function insights(rs) {
+    const n = rs.length, out = []; if (!n) return out;
+    const mu = count(rs, r => r.data.municipality), nd = count(rs, r => r.data.needs), ac = count(rs, r => r.data.activities), w = sum(rs, r => U.workers(r.data)), fo = sum(rs, r => r.data.w_foreign);
+    if (mu.length > 1) out.push(`أكثر البلديات تسجيلًا هي ${mu[0][0]} بعدد ${mu[0][1]} من الورش، أي ${pct(mu[0][1], n)}% من المسجلين.`);
+    if (ac[0]) out.push(`النشاط الأكثر انتشارًا هو «${ac[0][0]}»، وتمارسه ${pct(ac[0][1], n)}% من الورش.`);
+    if (nd[0]) out.push(`الاحتياج الأول هو «${nd[0][0]}»، وذكرته ${pct(nd[0][1], n)}% من الورش${nd[1] ? `، ثم «${nd[1][0]}» بنسبة ${pct(nd[1][1], n)}%` : ""}.`);
+    const ex = rs.filter(r => U.license(r.data) === "expired").length, no = rs.filter(r => U.license(r.data) === "none").length;
+    if (ex + no) out.push(`${pct(ex + no, n)}% من الورش تعمل برخصة منتهية أو دون رخصة (${ex} منتهية و${no} دون رخصة).`);
+    if (w) out.push(`متوسط العاملين في الورشة ${(w / n).toFixed(1)}، ونسبة العمالة غير الليبية ${pct(fo, w)}%.`);
+    const fx = rs.filter(r => !(r.data.safety || []).includes("طفاية حريق")).length; if (fx) out.push(`${pct(fx, n)}% من الورش لم تسجل وجود طفاية حريق.`);
+    return out;
+  }
+  function overview() {
+    const rs = rows.filter(r => r.status !== "rejected" && (!O.m || r.data.municipality === O.m)), wait = rs.filter(r => r.status === "pending").length;
+    const lic = k => rs.filter(r => U.license(r.data) === k).length, W = window.NJ_CONFIG.LICENSE_WARN_DAYS || 60, ins = insights(rs);
+    $("#main").innerHTML = `<div class="head"><h1>التحليلات</h1><select class="inp" id="om" aria-label="البلدية" style="width:auto;min-height:40px;padding:5px 10px">${muniOpts(O.m)}</select><button class="btn ghost" id="rf">تحديث البيانات</button></div>
+      <div class="kpis"><button class="kpi" data-go=""><span>الورش المسجلة</span><strong>${U.num(rs.length)}</strong><small>منها ${rs.filter(r => r.status === "approved").length} معتمدة، دون المرفوضة</small></button><button class="kpi" data-go="s:pending"><span>بانتظار المراجعة</span><strong>${wait}</strong><small>${wait ? "اضغط لعرضها" : "لا توجد طلبات معلقة"}</small></button>
+      <div class="kpi"><span>العاملون في الورش</span><strong>${U.num(sum(rs, r => U.workers(r.data)))}</strong><small>منهم ${U.num(sum(rs, r => r.data.w_trainee))} متدربون</small></div><button class="kpi" data-go="l:expired"><span>رخص منتهية</span><strong>${lic("expired")}</strong><small>و${lic("soon")} تنتهي خلال ${W} يومًا</small></button></div>
+      ${ins.length ? `<section class="read"><h2>ما تقوله البيانات</h2><ul>${ins.map(x => `<li>${h(x)}</li>`).join("")}</ul></section>` : ""}
+      ${rs.length ? `<div class="grid"><section class="panel w8"><h2>التسجيل خلال آخر 12 شهرًا</h2>${monthly(rs)}</section><section class="panel w4"><h2>حالة الرخص</h2>${hbar(licItems(rs), "ورشة", rs.length)}</section>
+      <section class="panel"><h2>الورش حسب البلدية</h2>${hbar(count(rs, r => r.data.municipality), "ورشة", rs.length)}</section><section class="panel"><h2>العمالة حسب البلدية</h2>${workers(rs)}</section>
+      <section class="panel w4"><h2>احتياجات الورش</h2>${hbar(count(rs, r => r.data.needs), "ورشة", rs.length)}</section><section class="panel w4"><h2>الأنشطة</h2>${hbar(count(rs, r => r.data.activities), "ورشة", rs.length)}</section><section class="panel w4"><h2>الآلات المتوفرة</h2>${hbar(machineItems(rs), "آلة")}</section></div>` : `<div class="empty">لا توجد ورش مسجلة هنا بعد. أرسل رابط التطبيق إلى أصحاب الورش ليبدأ التسجيل.</div>`}`;
+    $("#om").onchange = e => { O.m = e.target.value; overview(); }; $("#rf").onclick = reload;
+    root.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { Object.assign(F, { q: "", m: O.m, s: "", a: "", l: "" }); const [k, v] = b.dataset.go.split(":"); if (k) F[k] = v; page = 0; location.hash = "workshops"; });
+  }
+  async function reload() { try { await refresh(); route(); toast("تم تحديث البيانات"); } catch (e) { toast(e.message); } }
+
+  /* ---------- الورش ---------- */
+  const match = r => { const d = r.data, q = U.digits(F.q).trim().toLowerCase(); return (!F.m || d.municipality === F.m) && (!F.s || r.status === F.s) && (!F.a || (d.activities || []).includes(F.a)) && (!F.l || U.license(d) === F.l) && (!q || [d.name, d.owner, d.phone, d.national_id, r.ref_no, r.membership_no, d.license_no, d.area].some(x => String(x || "").toLowerCase().includes(q))); };
+  function workshops() {
+    $("#main").innerHTML = `<div class="head"><h1>الورش</h1><button class="btn ghost" id="rf">تحديث البيانات</button><button class="btn" id="xl">تصدير إلى Excel</button></div>
+      <div class="filters"><label class="grow">بحث بالاسم أو الهاتف أو الرقم<input class="inp" type="search" id="q" value="${h(F.q)}"></label><label>البلدية<select class="inp" data-f="m">${muniOpts(F.m)}</select></label><label>الحالة<select class="inp" data-f="s">${mapOpts("كل الحالات", STATUS, F.s)}</select></label><label>النشاط<select class="inp" data-f="a"><option value="">كل الأنشطة</option>${NJ.ACTIVITIES.map(a => `<option ${a === F.a ? "selected" : ""}>${h(a)}</option>`).join("")}</select></label><label>الرخصة<select class="inp" data-f="l">${mapOpts("كل الرخص", LICENSE, F.l)}</select></label></div><div id="list"></div>`;
+    $("#q").oninput = e => { F.q = e.target.value; page = 0; list(); };
+    root.querySelectorAll("[data-f]").forEach(s => s.onchange = () => { F[s.dataset.f] = s.value; page = 0; list(); });
+    $("#rf").onclick = reload; $("#xl").onclick = () => excel(rows.filter(match), "الورش"); list();
+  }
+  function list() {
+    const rs = rows.filter(match), P = 25, pages = Math.max(1, Math.ceil(rs.length / P)); page = Math.min(page, pages - 1);
+    $("#list").innerHTML = rs.length ? `<div class="tw"><table><thead><tr><th>الورشة</th><th>صاحبها</th><th>البلدية</th><th>الهاتف</th><th>العاملون</th><th>الرخصة</th><th>الحالة</th><th>التسجيل</th></tr></thead><tbody>${rs.slice(page * P, page * P + P).map(r => { const d = r.data; return `<tr data-id="${h(r.id)}"><td><button>${h(d.name)}</button><small>${h(r.membership_no || r.ref_no)}</small></td><td>${h(d.owner)}</td><td>${h(d.municipality)}</td><td><span class="num">${h(d.phone)}</span></td><td>${U.workers(d)}</td><td>${U.badge(LICENSE, U.license(d))}</td><td>${U.badge(STATUS, r.status)}</td><td>${U.date(r.created_at)}</td></tr>`; }).join("")}</tbody></table></div>
+      <div class="pager"><span>${U.num(rs.length)} ورشة</span>${pages > 1 ? `<button class="btn sm ghost" id="pp" ${page ? "" : "disabled"}>السابق</button><span>صفحة ${page + 1} من ${pages}</span><button class="btn sm ghost" id="pn" ${page < pages - 1 ? "" : "disabled"}>التالي</button>` : ""}</div>` : `<div class="empty">لا توجد ورش تطابق هذا البحث. غيّر الكلمات أو أزل بعض عوامل التصفية.</div>`;
+    root.querySelectorAll("[data-id]").forEach(t => t.onclick = () => drawer(t.dataset.id));
+    if ($("#pp")) { $("#pp").onclick = () => { page--; list(); }; $("#pn").onclick = () => { page++; list(); }; }
+  }
+
+  /* ---------- ملف الورشة ---------- */
+  function close() { document.querySelector(".veil")?.remove(); document.querySelector(".drawer")?.remove(); document.onkeydown = null; open = null; }
+  function drawer(id) {
+    close(); const r = rows.find(x => x.id === id), d = r.data; open = id;
+    document.body.insertAdjacentHTML("beforeend", `<div class="veil"></div><aside class="drawer" role="dialog" aria-modal="true" aria-label="${h(d.name)}"><header><button class="x" aria-label="إغلاق">×</button><h2>${h(d.name)}</h2><div class="meta">${U.badge(STATUS, r.status)}<span>طلب ${h(r.ref_no)}</span>${r.membership_no ? `<span>عضوية ${h(r.membership_no)}</span>` : ""}<span>سُجلت ${U.date(r.created_at)}</span></div></header><div class="in"></div><footer></footer></aside>`);
+    const D = document.querySelector(".drawer"), inn = D.querySelector(".in"), ft = D.querySelector("footer");
+    D.querySelector(".x").onclick = close; document.querySelector(".veil").onclick = close; document.onkeydown = e => { if (e.key === "Escape") close(); }; D.querySelector(".x").focus();
+    const act = async (fn, msg) => { ft.querySelectorAll("button").forEach(b => b.disabled = true); try { await fn(); await refresh(); close(); route(); toast(msg); } catch (e) { ft.querySelectorAll("button").forEach(b => b.disabled = false); toast(e.message); } };
+    function view() {
+      const g = d.gps && isFinite(d.gps.lat) && isFinite(d.gps.lng) ? `https://www.google.com/maps?q=${Number(d.gps.lat)},${Number(d.gps.lng)}` : "";
+      const dup = rows.filter(x => x.id !== id && x.data.national_id === d.national_id);
+      inn.innerHTML = `${dup.length ? `<p class="dup"><b>تحقق من التكرار:</b> الرقم الوطني نفسه مسجل أيضًا في ${dup.map(x => `«${h(x.data.name)}» (${h(x.ref_no)})`).join("، ")}.</p>` : ""}${r.admin_note ? `<p style="background:#dfe8f7;padding:10px 14px;border-radius:6px"><b>آخر ملاحظة:</b> ${h(r.admin_note)}</p>` : ""}${STEPS.map(s => `<h3>${h(s.title)}</h3><dl>${s.fields.map(f => `<dt>${h(f.label)}</dt><dd>${f.type === "gps" && g ? `<a href="${g}" target="_blank" rel="noopener">فتح في الخريطة</a>` : h(U.show(f, d))}${f.k === "license_expiry" ? " " + U.badge(LICENSE, U.license(d)) : ""}</dd>`).join("")}</dl>`).join("")}<h3>الصور</h3><div class="pics">${PHOTOS.some(p => d[p.k]) ? "" : "لم تُرفق صور."}</div><h3>سجل القرارات</h3><ul class="log"><li>جارٍ التحميل…</li></ul>`;
+      PHOTOS.forEach(async p => { if (!d[p.k]) return; try { const u = await NJApi.photoUrl(id, p.k, d[p.k]); if (/^(https?:|data:image\/)/.test(u)) inn.querySelector(".pics").insertAdjacentHTML("beforeend", `<figure><a href="${h(u)}" target="_blank" rel="noopener"><img src="${h(u)}" alt="${h(p.label)}"></a><figcaption>${h(p.label)}</figcaption></figure>`); } catch { inn.querySelector(".pics").insertAdjacentHTML("beforeend", `<p>تعذر تحميل ${h(p.label)}</p>`); } });
+      NJApi.events(id).then(ev => { inn.querySelector(".log").innerHTML = ev.length ? ev.map(e => `<li>${e.from_status ? U.badge(STATUS, e.from_status) + " ثم " : ""}${U.badge(STATUS, e.to_status)} <small>${h(e.by_name || "")}، ${U.date(e.at)}</small>${e.note ? `<br>${h(e.note)}` : ""}</li>`).join("") : "<li>لم يصدر قرار بعد.</li>"; }).catch(() => { inn.querySelector(".log").innerHTML = "<li>تعذر تحميل السجل.</li>"; });
+      ft.innerHTML = canEdit() ? `${r.status !== "approved" ? `<button class="btn" data-x="ok">اعتماد الورشة</button>` : ""}<button class="btn ghost" data-x="info">طلب استكمال</button>${r.status !== "rejected" ? `<button class="btn danger" data-x="no">رفض</button>` : ""}<button class="btn ghost" data-x="edit">تعديل</button><button class="btn ghost" data-x="print">طباعة</button>${r.status === "rejected" ? `<button class="btn danger" data-x="del">حذف نهائي</button>` : ""}` : `<button class="btn ghost" data-x="print">طباعة</button>`;
+    }
+    function note(st) {
+      const no = st === "rejected";
+      ft.innerHTML = `<div class="field" style="width:100%;margin:0"><label class="l" for="nt">${no ? "سبب الرفض" : "ما المطلوب استكماله؟"}</label><textarea id="nt" rows="2" maxlength="400"></textarea><p class="err" role="alert"></p><small>تظهر هذه الملاحظة لصاحب الورشة في التطبيق.</small></div><button class="btn ${no ? "danger" : ""}" data-x="send">${no ? "تأكيد الرفض" : "إرسال الطلب"}</button><button class="btn ghost" data-x="back">إلغاء</button>`;
+      ft.dataset.st = st; ft.querySelector("textarea").focus();
+    }
+    function edit() {
+      const nd = JSON.parse(JSON.stringify(d));
+      inn.innerHTML = STEPS.map(s => `<h3>${h(s.title)}</h3>${s.fields.map(f => NJForm.field(f, nd)).join("")}`).join(""); NJForm.bind(inn, nd); D.scrollTo(0, 0);
+      ft.innerHTML = `<button class="btn" data-x="save">حفظ التعديلات</button><button class="btn ghost" data-x="back">إلغاء</button>`; ft.nd = nd;
+    }
+    ft.onclick = e => {
+      const x = e.target.closest("[data-x]")?.dataset.x; if (!x) return;
+      if (x === "ok") act(() => NJApi.setStatus(id, "approved", ""), "تم اعتماد الورشة");
+      if (x === "info") note("needs_info"); if (x === "no") note("rejected"); if (x === "edit") edit(); if (x === "back") { inn.onclick = inn.oninput = null; view(); }
+      if (x === "send") { const v = ft.querySelector("textarea").value.trim(); if (!v) { ft.querySelector(".err").textContent = "اكتب ملاحظة ليعرف صاحب الورشة المطلوب"; return; } act(() => NJApi.setStatus(id, ft.dataset.st, v), ft.dataset.st === "rejected" ? "تم رفض الطلب" : "تم إرسال طلب الاستكمال"); }
+      if (x === "save") { const er = NJForm.validate(FIELDS, ft.nd), k = Object.keys(er); FIELDS.forEach(f => { const w = inn.querySelector(`[data-field="${f.k}"]`); w.classList.toggle("bad", !!er[f.k]); w.querySelector(".err").textContent = er[f.k] || ""; }); if (k[0]) return inn.querySelector(`[data-field="${k[0]}"]`).scrollIntoView({ block: "center" }); act(() => NJApi.saveData(id, ft.nd), "تم حفظ التعديلات"); }
+      if (x === "del" && confirm(`سيُحذف ملف «${d.name}» نهائيًا ولا يمكن استرجاعه. هل تريد الحذف؟`)) act(() => NJApi.remove(id), "تم حذف الملف");
+      if (x === "print") { document.body.classList.add("rec"); window.print(); document.body.classList.remove("rec"); }
+    };
+    view();
+  }
+
+  /* ---------- التقارير ---------- */
+  const TYPES = { general: "التقرير العام", register: "كشف الورش", municipal: "تقرير البلديات", workforce: "تقرير العمالة", license: "تقرير التراخيص", needs: "تقرير الاحتياجات والآلات" };
+  const tbl = (head, body, foot) => `<table><thead><tr>${head.map(x => `<th>${h(x)}</th>`).join("")}</tr></thead><tbody>${body.map(r => `<tr>${r.map(c => `<td>${h(c)}</td>`).join("")}</tr>`).join("")}</tbody>${foot ? `<tfoot><tr>${foot.map(c => `<td>${h(c)}</td>`).join("")}</tr></tfoot>` : ""}</table>`;
+  const repRows = () => rows.filter(r => { const c = r.created_at && new Date(r.created_at), day = c ? `${c.getFullYear()}-${String(c.getMonth() + 1).padStart(2, "0")}-${String(c.getDate()).padStart(2, "0")}` : ""; return (!R.m || r.data.municipality === R.m) && (!R.s || r.status === R.s) && (!R.from || day >= R.from) && (!R.to || day <= R.to); });
+  /* كل تقرير يرجع أقسامًا؛ القسم إما جدول {t,head,body,foot} يُصدَّر إلى Excel أو HTML للعرض فقط */
+  function build(rs) {
+    const n = rs.length, share = v => pct(v, n) + "%", cnt = (t, name, get) => ({ t, head: [name, "عدد الورش", "النسبة من الورش"], body: count(rs, get).map(([k, v]) => [k, v, share(v)]) });
+    const muni = { t: "الورش والعمالة حسب البلدية", head: ["البلدية", "الورش", "ليبيون", "غير ليبيين", "متدربون", "إجمالي العاملين"], body: byMuni(rs).sort((a, b) => b.g.length - a.g.length).map(x => [x.m, x.g.length, ...x.w, sum(x.w, y => y)]), foot: ["الإجمالي", n, ...WK.map(k => sum(rs, r => r.data[k[0]])), sum(rs, r => U.workers(r.data))] };
+    const lic = { t: "ملخص حالة الرخص", head: ["حالة الرخصة", "عدد الورش", "النسبة من الورش"], body: licItems(rs).map(([k, v]) => [k, v, share(v)]) };
+    const mach = { t: "الآلات المسجلة", head: ["الآلة", "العدد", "ورش تملكها"], body: machineItems(rs).map(([k, v]) => [k, v, rs.filter(r => (r.data.machines || {})[k] > 0).length]) };
+    switch (R.type) {
+      case "register": return [{ t: "كشف الورش", head: ["م", "رقم العضوية", "الورشة", "صاحبها", "الهاتف", "البلدية", "العاملون", "الرخصة"], body: rs.map((r, i) => [i + 1, r.membership_no || r.ref_no, r.data.name, r.data.owner, r.data.phone, r.data.municipality, U.workers(r.data), LICENSE[U.license(r.data)].t]) }];
+      case "municipal": return [muni, { t: "الورش حسب البلدية", html: hbar(count(rs, r => r.data.municipality), "ورشة", n) }, { t: "أنشطة الورش في كل بلدية", head: ["البلدية", "النشاط الأول", "الاحتياج الأول", "رخص منتهية أو دون رخصة"], body: byMuni(rs).map(x => [x.m, (count(x.g, r => r.data.activities)[0] || ["غير مسجل"])[0], (count(x.g, r => r.data.needs)[0] || ["غير مسجل"])[0], x.g.filter(r => ["expired", "none"].includes(U.license(r.data))).length]) }];
+      case "workforce": { const b = [["1 إلى 3", 1, 3], ["4 إلى 6", 4, 6], ["7 إلى 10", 7, 10], ["أكثر من 10", 11, 1e9], ["لم يُسجل عاملون", 0, 0]]; return [{ t: "العمالة حسب البلدية", html: workers(rs) }, muni, { t: "حجم الورش", head: ["عدد العاملين", "عدد الورش", "النسبة من الورش"], body: b.map(x => { const v = rs.filter(r => { const w = U.workers(r.data); return w >= x[1] && w <= x[2]; }).length; return [x[0], v, share(v)]; }).filter(x => x[1]) }]; }
+      case "license": return [lic, ...[["expired", "ورش رخصها منتهية"], ["soon", "ورش تنتهي رخصها قريبًا"], ["none", "ورش دون رخصة"], ["nodate", "رخص دون تاريخ انتهاء"]].map(([k, t]) => ({ t, head: ["الورشة", "صاحبها", "الهاتف", "البلدية", "رقم الرخصة", "تاريخ الانتهاء"], body: rs.filter(r => U.license(r.data) === k).sort((a, b) => (a.data.license_expiry || "") < (b.data.license_expiry || "") ? -1 : 1).map(r => [r.data.name, r.data.owner, r.data.phone, r.data.municipality, r.data.license_no || "لا توجد", U.date(r.data.license_expiry)]) })).filter(x => x.body.length)];
+      case "needs": return [cnt("احتياجات الورش", "الاحتياج", r => r.data.needs), mach, cnt("وسائل السلامة المتوفرة", "الوسيلة", r => r.data.safety)];
+      default: return [{ t: "أبرز النتائج", html: `<ul style="margin:0;padding-inline-start:20px">${insights(rs).map(x => `<li>${h(x)}</li>`).join("")}</ul>` }, muni, cnt("الأنشطة", "النشاط", r => r.data.activities), lic, cnt("احتياجات الورش", "الاحتياج", r => r.data.needs), mach];
+    }
+  }
+  function reports() {
+    $("#main").innerHTML = `<div class="head"><h1>التقارير</h1></div><div class="rep"><div class="opts"><label>نوع التقرير<select class="inp" data-r="type">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}" ${k === R.type ? "selected" : ""}>${t}</option>`).join("")}</select></label><label>البلدية<select class="inp" data-r="m">${muniOpts(R.m)}</select></label><label>حالة الورش<select class="inp" data-r="s">${mapOpts("كل الحالات", STATUS, R.s)}</select></label><label>سُجلت من<input class="inp" type="date" data-r="from" value="${R.from}"></label><label>إلى<input class="inp" type="date" data-r="to" value="${R.to}"></label><button class="btn" id="pr">طباعة أو حفظ PDF</button><button class="btn ghost" id="xl">تصدير إلى Excel</button></div><article class="sheet" id="sheet"></article></div>`;
+    root.querySelectorAll("[data-r]").forEach(e => e.onchange = () => { R[e.dataset.r] = e.value; sheet(); });
+    $("#pr").onclick = () => { const t = document.title; document.title = `${TYPES[R.type]} ${U.today()}`; window.print(); document.title = t; };
+    $("#xl").onclick = () => { const rs = repRows(); if (R.type === "register") return excel(rs, "كشف الورش"); const parts = build(rs).filter(p => p.head); if (!rs.length) return toast("لا توجد ورش في هذا التقرير"); write(parts.map(p => [p.t, [p.head, ...p.body, ...(p.foot ? [p.foot] : [])]]), TYPES[R.type]); };
+    sheet();
+  }
+  function sheet() {
+    const rs = repRows(), scope = [R.m || "كل البلديات", R.s ? "الحالة: " + STATUS[R.s].t : "كل الحالات", R.from || R.to ? `التسجيل ${R.from ? "من " + U.date(R.from) : ""} ${R.to ? "إلى " + U.date(R.to) : ""}` : ""].filter(Boolean).join("، ");
+    $("#sheet").innerHTML = `<div class="lh"><img src="../logo/logo-horizontal.svg" alt="نقابة النجارين طرابلس"><img class="flag" src="../shared/flag-libya.svg" alt="علم ليبيا"><div>التاريخ: ${U.date(U.today())}<br>أعده: ${h(me.name)}${NJApi.live ? "" : "<br><b>بيانات تجريبية وهمية</b>"}</div></div><h2>${TYPES[R.type]}</h2><p class="sub">${h(scope)}</p>
+      ${rs.length ? `<div class="facts"><div>الورش<b>${U.num(rs.length)}</b></div><div>العاملون<b>${U.num(sum(rs, r => U.workers(r.data)))}</b></div><div>البلديات<b>${byMuni(rs).length}</b></div><div>رخص منتهية<b>${rs.filter(r => U.license(r.data) === "expired").length}</b></div></div>
+      ${build(rs).map(p => `<section><h3>${h(p.t)}</h3>${p.html || (p.body.length ? tbl(p.head, p.body, p.foot) : "<p>لا توجد بيانات.</p>")}</section>`).join("")}<div class="sign"><div>معدّ التقرير</div><div>رئيس النقابة</div></div>` : `<p class="sub">لا توجد ورش تطابق هذه الخيارات. غيّر الحالة أو الفترة.</p>`}`;
+  }
+  function write(sheets, name) {
+    const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
+    sheets.forEach(([t, a]) => { const ws = XLSX.utils.aoa_to_sheet(a); ws["!cols"] = a[0].map((_, i) => ({ wch: Math.min(40, Math.max(...a.slice(0, 200).map(r => String(r[i] ?? "").length)) + 3) })); XLSX.utils.book_append_sheet(wb, ws, t.slice(0, 31)); });
+    XLSX.writeFile(wb, `${name} ${U.today()}.xlsx`);
+  }
+  function excel(rs, name) {
+    if (!rs.length) return toast("لا توجد ورش لتصديرها");
+    const fs = FIELDS.filter(f => f.type !== "counts"), head = ["رقم الطلب", "رقم العضوية", "الحالة", "تاريخ التسجيل", ...fs.map(f => f.label), "حالة الرخصة", ...NJ.MACHINES];
+    write([[name, [head, ...rs.map(r => [r.ref_no, r.membership_no || "", STATUS[r.status].t, U.date(r.created_at), ...fs.map(f => { const v = r.data[f.k]; return f.type === "count" || (["founded", "space"].includes(f.k) && v) ? Number(v) || 0 : v == null || v === "" || (Array.isArray(v) && !v.length) ? "" : U.show(f, r.data); }), LICENSE[U.license(r.data)].t, ...NJ.MACHINES.map(m => Number((r.data.machines || {})[m]) || 0)])]]], name);
+  }
+
+  const tip = document.getElementById("tip");
+  document.addEventListener("pointermove", e => { const t = e.target.closest?.("[data-tip]"); if (!t) { tip.hidden = true; return; } tip.textContent = t.dataset.tip; tip.hidden = false; tip.style.left = Math.max(6, Math.min(innerWidth - tip.offsetWidth - 6, e.clientX - tip.offsetWidth / 2)) + "px"; tip.style.top = e.clientY - tip.offsetHeight - 12 + "px"; });
+  (async () => { try { me = await NJApi.session(); if (me) { await start(); touch(); } else login(); } catch (e) { login(e.message); } })();
+})();

@@ -1,0 +1,25 @@
+#app{max-width:520px;margin:auto;min-height:100dvh;background:#fff;display:flex;flex-direction:column}
+.hero{background:var(--brand);color:#fff;padding:calc(30px + env(safe-area-inset-top)) 24px 26px;text-align:center;position:relative}
+.hero .flag{width:76px;height:auto;margin:0 auto 18px}.hero img:not(.flag){width:150px;height:150px}.hero h1{color:#fff;font-size:1.9rem;margin-top:12px}.hero p{color:var(--honey);font-family:Kufi;font-size:1.2rem}
+/* حافة التعشيقة */
+.joint{height:26px;margin-top:-1px;background:var(--brand);clip-path:polygon(0 0,100% 0,100% 0,96% 0,98% 100%,82% 100%,84% 0,76% 0,78% 100%,62% 100%,64% 0,56% 0,58% 100%,42% 100%,44% 0,36% 0,38% 100%,22% 100%,24% 0,16% 0,18% 100%,2% 100%,4% 0,0 0)}
+.body{padding:26px 22px 34px;flex:1}.body h2{font-size:1.45rem}.lead{margin:8px 0 22px;color:var(--ink-2)}
+.wide{width:100%}.stack{display:grid;gap:12px}
+.card{border:1.5px solid var(--brand);border-radius:8px;overflow:hidden;margin:0 0 20px}.card header{background:var(--brand);color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.card header b{font:700 1.2rem Kufi}.card header img{width:46px}.card dl{margin:0;padding:14px 18px;display:grid;grid-template-columns:auto 1fr;gap:6px 18px}.card dt{color:var(--ink-2)}.card dd{margin:0;font-weight:700}
+.note{background:#dfe8f7;color:#2c4d8c;border-radius:6px;padding:12px 14px;margin:0 0 18px}.note.bad{background:#f9dfdc;color:#7d1811}
+.top{position:sticky;top:0;z-index:5;background:var(--brand);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 18px 14px}
+.top-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px}.top-row button{background:none;border:0;color:#fff;padding:8px 0;min-height:44px}.top-row span{color:#d5e6e1;font-size:.92rem}
+/* مؤشر الخطوات: قطع خشب تتعشّق كلما تقدمت */
+.pieces{display:flex;height:24px;gap:3px;margin-top:4px}.pieces i{flex:1;background:#2f7166;clip-path:polygon(0 24%,9px 0,9px 0,100% 0,100% 100%,9px 100%,0 76%)}
+.pieces i:not(:first-child){margin-inline-start:-6px;clip-path:polygon(0 14%,9px 0,100% 0,100% 0,calc(100% - 9px) 24%,calc(100% - 9px) 76%,100% 100%,9px 100%,0 86%)}.pieces i:last-child{clip-path:polygon(0 0,100% 0,calc(100% - 9px) 24%,calc(100% - 9px) 76%,100% 100%,0 100%)}
+.pieces i.on{background:var(--honey)}
+.foot{position:sticky;bottom:0;background:#fff;border-top:1px solid var(--line);padding:12px 18px calc(12px + env(safe-area-inset-bottom));display:flex;gap:10px}.foot .btn{flex:1}.foot .ghost{flex:.55}
+.photo{border:1.5px dashed #9db3ad;border-radius:8px;padding:14px;margin-bottom:14px;display:flex;align-items:center;gap:14px}.photo img{width:88px;height:88px;object-fit:cover;border-radius:6px}.photo b{display:block;margin-bottom:6px}.photo input{position:absolute;opacity:0;width:1px;height:1px}.photo label:focus-within{outline:3px solid var(--honey)}
+.photo label{min-height:42px;padding:7px 14px}.photo .del{background:none;border:0;color:var(--red);min-height:42px;padding:0 12px}
+.rev{border-top:1px solid var(--line);padding:14px 0}.rev h3{font-size:1.05rem;display:flex;justify-content:space-between;align-items:center}.rev h3 button{background:none;border:0;color:var(--amber);font:500 .95rem Plex;text-decoration:underline;min-height:40px}
+.rev dl{margin:0;display:grid;grid-template-columns:minmax(110px,38%) 1fr;gap:4px 12px;font-size:.95rem}.rev dt{color:var(--ink-2)}.rev dd{margin:0;overflow-wrap:anywhere}
+.agree{display:flex;gap:12px;align-items:flex-start;background:var(--mist);border-radius:6px;padding:14px;margin:8px 0}.agree input{width:24px;height:24px;accent-color:var(--brand);flex:none}
+.refno{font:700 2.4rem Kufi;color:var(--brand);direction:ltr;text-align:center;margin:10px 0}
+.how{margin:0 0 22px;padding:0;list-style:none;counter-reset:s}.how li{counter-increment:s;padding:12px 0;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:nowrap}.how li:before{content:counter(s);background:var(--brand);color:#fff;font-weight:700;width:30px;height:30px;border-radius:6px;display:grid;place-content:center;flex:none}.how svg{flex:none;color:var(--brand)}
+.big{min-height:58px;font-size:1.15rem}.skip{background:none;border:0;color:var(--ink-2);text-decoration:underline;min-height:44px}
