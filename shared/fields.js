@@ -44,8 +44,10 @@
     ] }
   ];
   const PHOTOS = [
-    { k: "photo_front", label: "صورة واجهة الورشة" },
-    { k: "photo_license", label: "صورة الرخصة" }
+    /* max: أطول ضلع بالبكسل، kb: أقصى حجم للصورة المحفوظة */
+    { k: "photo_front", label: "صورة واجهة الورشة", max: 640, kb: 25 },
+    { k: "photo_license", label: "صورة الرخصة", max: 1000, kb: 50 },
+    { k: "photo_receipt", label: "صورة إيصال الدفع", max: 1000, kb: 50 }
   ];
   const STATUS = {
     pending:    { t: "قيد المراجعة", c: "st-wait", i: "◷" },

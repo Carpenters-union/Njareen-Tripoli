@@ -112,23 +112,53 @@
 
   /* ---------- الورش ---------- */
   const match = r => { const d = r.data, q = U.digits(F.q).trim().toLowerCase(); return (!F.m || d.municipality === F.m) && (!F.s || r.status === F.s) && (!F.a || (d.activities || []).includes(F.a)) && (!F.l || U.license(d) === F.l) && (!q || [d.name, d.owner, d.phone, d.national_id, r.ref_no, r.membership_no, d.license_no, d.area].some(x => String(x || "").toLowerCase().includes(q))); };
+  const SEL = new Set();
   function workshops() {
+    SEL.clear();
     $("#main").innerHTML = `<div class="head"><h1>الورش</h1><button class="btn ghost" id="rf">تحديث البيانات</button><button class="btn" id="xl">تصدير إلى Excel</button></div>
       <div class="filters"><label class="grow">بحث بالاسم أو الهاتف أو الرقم<input class="inp" type="search" id="q" value="${h(F.q)}"></label><label>البلدية<select class="inp" data-f="m">${muniOpts(F.m)}</select></label><label>الحالة<select class="inp" data-f="s">${mapOpts("كل الحالات", STATUS, F.s)}</select></label><label>النشاط<select class="inp" data-f="a"><option value="">كل الأنشطة</option>${NJ.ACTIVITIES.map(a => `<option ${a === F.a ? "selected" : ""}>${h(a)}</option>`).join("")}</select></label><label>الرخصة<select class="inp" data-f="l">${mapOpts("كل الرخص", LICENSE, F.l)}</select></label></div><div id="list"></div>`;
-    $("#q").oninput = e => { F.q = e.target.value; page = 0; list(); };
-    root.querySelectorAll("[data-f]").forEach(s => s.onchange = () => { F[s.dataset.f] = s.value; page = 0; list(); });
+    $("#q").oninput = e => { F.q = e.target.value; page = 0; SEL.clear(); list(); };
+    root.querySelectorAll("[data-f]").forEach(s => s.onchange = () => { F[s.dataset.f] = s.value; page = 0; SEL.clear(); list(); });
     $("#rf").onclick = reload; $("#xl").onclick = () => excel(rows.filter(match), "الورش"); list();
   }
   function list() {
     const rs = rows.filter(match), P = 25, pages = Math.max(1, Math.ceil(rs.length / P)); page = Math.min(page, pages - 1);
-    $("#list").innerHTML = rs.length ? `<div class="tw"><table><thead><tr><th>الورشة</th><th>صاحبها</th><th>البلدية</th><th>الهاتف</th><th>العاملون</th><th>الرخصة</th><th>الحالة</th><th>التسجيل</th></tr></thead><tbody>${rs.slice(page * P, page * P + P).map(r => { const d = r.data; return `<tr data-id="${h(r.id)}"><td><button>${h(d.name)}</button><small>${h(r.membership_no || r.ref_no)}</small></td><td>${h(d.owner)}</td><td>${h(d.municipality)}</td><td><span class="num">${h(d.phone)}</span></td><td>${U.workers(d)}</td><td>${U.badge(LICENSE, U.license(d))}</td><td>${U.badge(STATUS, r.status)}</td><td>${U.date(r.created_at)}</td></tr>`; }).join("")}</tbody></table></div>
+    const ed = canEdit(), view = rs.slice(page * P, page * P + P);
+    $("#list").innerHTML = rs.length ? `${ed ? `<div class="selbar" id="sb" hidden><b id="sn"></b><button class="btn sm danger" id="sd">حذف المحدد</button><button class="btn sm ghost" id="sc">إلغاء التحديد</button></div>` : ""}<div class="tw"><table><thead><tr>${ed ? `<th class="ckc"><input type="checkbox" id="sa" aria-label="تحديد كل ورش هذه الصفحة"></th>` : ""}<th>الورشة</th><th>صاحبها</th><th>البلدية</th><th>الهاتف</th><th>العاملون</th><th>الرخصة</th><th>الحالة</th><th>التسجيل</th></tr></thead><tbody>${view.map(r => { const d = r.data; return `<tr data-id="${h(r.id)}">${ed ? `<td class="ckc"><input type="checkbox" data-sel="${h(r.id)}" aria-label="تحديد ${h(d.name)}" ${SEL.has(r.id) ? "checked" : ""}></td>` : ""}<td><button>${h(d.name)}</button><small>${h(r.membership_no || r.ref_no)}</small></td><td>${h(d.owner)}</td><td>${h(d.municipality)}</td><td><span class="num">${h(d.phone)}</span></td><td>${U.workers(d)}</td><td>${U.badge(LICENSE, U.license(d))}</td><td>${U.badge(STATUS, r.status)}</td><td>${U.date(r.created_at)}</td></tr>`; }).join("")}</tbody></table></div>
       <div class="pager"><span>${U.num(rs.length)} ورشة</span>${pages > 1 ? `<button class="btn sm ghost" id="pp" ${page ? "" : "disabled"}>السابق</button><span>صفحة ${page + 1} من ${pages}</span><button class="btn sm ghost" id="pn" ${page < pages - 1 ? "" : "disabled"}>التالي</button>` : ""}</div>` : `<div class="empty">لا توجد ورش تطابق هذا البحث. غيّر الكلمات أو أزل بعض عوامل التصفية.</div>`;
-    root.querySelectorAll("[data-id]").forEach(t => t.onclick = () => drawer(t.dataset.id));
+    root.querySelectorAll("[data-id]").forEach(t => t.onclick = e => { if (!e.target.closest(".ckc")) drawer(t.dataset.id); });
+    if (ed && rs.length) {
+      const boxes = [...root.querySelectorAll("[data-sel]")], bar = () => { $("#sb").hidden = !SEL.size; $("#sn").textContent = `المحدد: ${SEL.size}`; const n = boxes.filter(b => b.checked).length; $("#sa").checked = n === boxes.length; $("#sa").indeterminate = n > 0 && n < boxes.length; };
+      boxes.forEach(b => b.onchange = () => { b.checked ? SEL.add(b.dataset.sel) : SEL.delete(b.dataset.sel); bar(); });
+      $("#sa").onchange = e => { boxes.forEach(b => { b.checked = e.target.checked; b.checked ? SEL.add(b.dataset.sel) : SEL.delete(b.dataset.sel); }); bar(); };
+      $("#sc").onclick = () => { SEL.clear(); list(); }; $("#sd").onclick = () => askDelete([...SEL]); bar();
+    }
     if ($("#pp")) { $("#pp").onclick = () => { page--; list(); }; $("#pn").onclick = () => { page++; list(); }; }
   }
 
+  /* ---------- حذف الطلبات نهائيًا ---------- */
+  function askDelete(ids) {
+    const rs = ids.map(i => rows.find(r => r.id === i)).filter(Boolean); if (!rs.length) return;
+    close(); open = "delete"; const ok = rs.filter(r => r.status === "approved").length, strict = rs.length > 1 || ok > 0;
+    document.body.insertAdjacentHTML("beforeend", `<div class="veil"></div><form class="ask" role="alertdialog" aria-modal="true" aria-labelledby="ah"><h2 id="ah">${rs.length === 1 ? `حذف طلب «${h(rs[0].data.name)}»؟` : `حذف ${rs.length} من الطلبات؟`}</h2>
+      ${rs.length > 1 ? `<p>${rs.slice(0, 8).map(r => h(r.data.name)).join("، ")}${rs.length > 8 ? ` و${rs.length - 8} غيرها` : ""}</p>` : ""}
+      <p>تُحذف البيانات والصور وسجل القرارات نهائيًا، ولا تُسترجع إلا من نسخة احتياطية محفوظة قبل الحذف. <a href="#archive" id="ab">حفظ نسخة احتياطية أولًا</a></p>
+      ${ok ? `<p class="dup">${rs.length === 1 ? "هذه ورشة معتمدة لها رقم عضوية." : `بينها ${ok} معتمدة لها أرقام عضوية.`} إذا أردت إيقاف عضويتها فقط، فاستعمل «إلغاء الاعتماد» بدل الحذف.</p>` : ""}
+      ${strict ? `<div class="field"><label class="l" for="aw">للتأكيد اكتب كلمة: حذف</label><input id="aw" autocomplete="off"></div>` : ""}<p class="err" role="alert"></p>
+      <div class="askb"><button class="btn red" ${strict ? "disabled" : ""}>حذف نهائي</button><button type="button" class="btn ghost" id="ax">إلغاء</button></div></form>`);
+    const D = document.querySelector(".ask"), go = D.querySelector(".red"), er = D.querySelector(".err"); let run = false;
+    const end = () => { if (!run) close(); };
+    D.querySelector("#ax").onclick = end; document.querySelector(".veil").onclick = end; D.querySelector("#ab").onclick = end; document.onkeydown = e => { if (e.key === "Escape") end(); };
+    if (strict) { D.querySelector("#aw").oninput = e => { go.disabled = e.target.value.trim() !== "حذف"; }; D.querySelector("#aw").focus(); } else D.querySelector("#ax").focus();
+    D.onsubmit = async e => {
+      e.preventDefault(); if (run || go.disabled) return; run = true; D.querySelectorAll("button,input").forEach(x => x.disabled = true); er.textContent = ""; let n = 0;
+      try { for (const r of rs) { await NJApi.remove(r.id); SEL.delete(r.id); n++; go.textContent = `حُذف ${n} من ${rs.length}`; touch(); } await refresh(); run = false; close(); route(); toast(n === 1 ? "تم حذف الطلب" : `تم حذف ${n} من الطلبات`); }
+      catch (x) { run = false; await refresh().catch(() => {}); close(); route(); toast(`${n ? `حُذف ${n} من ${rs.length} ثم توقف الحذف. ` : "لم يُحذف شيء. "}${x.message}`); }
+    };
+  }
+
   /* ---------- ملف الورشة ---------- */
-  function close() { document.querySelector(".veil")?.remove(); document.querySelector(".drawer")?.remove(); document.querySelector(".cw")?.remove(); document.onkeydown = null; open = null; }
+  function close() { document.querySelector(".veil")?.remove(); document.querySelector(".drawer")?.remove(); document.querySelector(".cw")?.remove(); document.querySelector(".ask")?.remove(); document.onkeydown = null; open = null; }
   function drawer(id) {
     close(); const r = rows.find(x => x.id === id), d = r.data; open = id;
     document.body.insertAdjacentHTML("beforeend", `<div class="veil"></div><aside class="drawer" role="dialog" aria-modal="true" aria-label="${h(d.name)}"><header><button class="x" aria-label="إغلاق">×</button><h2>${h(d.name)}</h2><div class="meta">${U.badge(STATUS, r.status)}<span>طلب ${h(r.ref_no)}</span>${r.membership_no ? `<span>عضوية ${h(r.membership_no)}</span>` : ""}<span>سُجلت ${U.date(r.created_at)}</span></div></header><div class="in"></div><footer></footer></aside>`);
@@ -138,10 +168,10 @@
     function view() {
       const g = d.gps && isFinite(d.gps.lat) && isFinite(d.gps.lng) ? `https://www.google.com/maps?q=${Number(d.gps.lat)},${Number(d.gps.lng)}` : "";
       const dup = rows.filter(x => x.id !== id && x.data.national_id === d.national_id);
-      inn.innerHTML = `${dup.length ? `<p class="dup"><b>تحقق من التكرار:</b> الرقم الوطني نفسه مسجل أيضًا في ${dup.map(x => `«${h(x.data.name)}» (${h(x.ref_no)})`).join("، ")}.</p>` : ""}${r.admin_note ? `<p style="background:#dfe8f7;padding:10px 14px;border-radius:6px"><b>آخر ملاحظة:</b> ${h(r.admin_note)}</p>` : ""}${STEPS.map(s => `<h3>${h(s.title)}</h3><dl>${s.fields.map(f => `<dt>${h(f.label)}</dt><dd>${f.type === "gps" && g ? `<a href="${g}" target="_blank" rel="noopener">فتح في الخريطة</a>` : h(U.show(f, d))}${f.k === "license_expiry" ? " " + U.badge(LICENSE, U.license(d)) : ""}</dd>`).join("")}</dl>`).join("")}<h3>الصور</h3><div class="pics">${PHOTOS.some(p => d[p.k]) ? "" : "لم تُرفق صور."}</div><h3>سجل القرارات</h3><ul class="log"><li>جارٍ التحميل…</li></ul>`;
+      inn.innerHTML = `${dup.length ? `<p class="dup"><b>تحقق من التكرار:</b> الرقم الوطني نفسه مسجل أيضًا في ${dup.map(x => `«${h(x.data.name)}» (${h(x.ref_no)})`).join("، ")}.</p>` : ""}${r.admin_note ? `<p style="background:#dfe8f7;padding:10px 14px;border-radius:6px"><b>آخر ملاحظة:</b> ${h(r.admin_note)}</p>` : ""}${STEPS.map(s => `<h3>${h(s.title)}</h3><dl>${s.fields.map(f => `<dt>${h(f.label)}</dt><dd>${f.type === "gps" && g ? `<a href="${g}" target="_blank" rel="noopener">فتح في الخريطة</a>` : h(U.show(f, d))}${f.k === "license_expiry" ? " " + U.badge(LICENSE, U.license(d)) : ""}</dd>`).join("")}</dl>`).join("")}<h3>الصور</h3><div class="pics"></div>${PHOTOS.some(p => !d[p.k]) ? `<p>لم تُرفق: ${PHOTOS.filter(p => !d[p.k]).map(p => h(p.label)).join("، ")}</p>` : ""}<h3>سجل القرارات</h3><ul class="log"><li>جارٍ التحميل…</li></ul>`;
       PHOTOS.forEach(async p => { if (!d[p.k]) return; try { const u = await NJApi.photoUrl(id, p.k, d[p.k]); if (/^(https?:|data:image\/)/.test(u)) inn.querySelector(".pics").insertAdjacentHTML("beforeend", `<figure><a href="${h(u)}" target="_blank" rel="noopener"><img src="${h(u)}" alt="${h(p.label)}"></a><figcaption>${h(p.label)}</figcaption></figure>`); } catch { inn.querySelector(".pics").insertAdjacentHTML("beforeend", `<p>تعذر تحميل ${h(p.label)}</p>`); } });
       NJApi.events(id).then(ev => { inn.querySelector(".log").innerHTML = ev.length ? ev.map(e => `<li>${e.from_status ? U.badge(STATUS, e.from_status) + " ثم " : ""}${U.badge(STATUS, e.to_status)} <small>${h(e.by_name || "")}، ${U.date(e.at)}</small>${e.note ? `<br>${h(e.note)}` : ""}</li>`).join("") : "<li>لم يصدر قرار بعد.</li>"; }).catch(() => { inn.querySelector(".log").innerHTML = "<li>تعذر تحميل السجل.</li>"; });
-      ft.innerHTML = canEdit() ? `${r.status !== "approved" ? `<button class="btn" data-x="ok">اعتماد الورشة</button>` : `<button class="btn honey" data-x="cert">إصدار شهادة الاعتماد</button>`}<button class="btn ghost" data-x="info">طلب استكمال</button>${r.status !== "rejected" ? `<button class="btn danger" data-x="no">${r.status === "approved" ? "إلغاء الاعتماد" : "رفض"}</button>` : ""}<button class="btn ghost" data-x="edit">تعديل</button><button class="btn ghost" data-x="print">طباعة</button>${r.status === "rejected" ? `<button class="btn danger" data-x="del">حذف نهائي</button>` : ""}` : `<button class="btn ghost" data-x="print">طباعة</button>`;
+      ft.innerHTML = canEdit() ? `${r.status !== "approved" ? `<button class="btn" data-x="ok">اعتماد الورشة</button>` : `<button class="btn honey" data-x="cert">إصدار شهادة الاعتماد</button>`}<button class="btn ghost" data-x="info">طلب استكمال</button>${r.status !== "rejected" ? `<button class="btn danger" data-x="no">${r.status === "approved" ? "إلغاء الاعتماد" : "رفض"}</button>` : ""}<button class="btn ghost" data-x="edit">تعديل</button><button class="btn ghost" data-x="print">طباعة</button><button class="btn danger" data-x="del">حذف</button>` : `<button class="btn ghost" data-x="print">طباعة</button>`;
     }
     function note(st) {
       const no = st === "rejected", was = r.status === "approved";
@@ -160,7 +190,7 @@
       if (x === "info") note("needs_info"); if (x === "no") note("rejected"); if (x === "edit") edit(); if (x === "back") { inn.onclick = inn.oninput = null; view(); }
       if (x === "send") { const v = ft.querySelector("textarea").value.trim(); if (!v) { ft.querySelector(".err").textContent = "اكتب ملاحظة ليعرف صاحب الورشة المطلوب"; return; } act(() => NJApi.setStatus(id, ft.dataset.st, v), ft.dataset.st === "rejected" ? (r.status === "approved" ? "تم إلغاء الاعتماد" : "تم رفض الطلب") : "تم إرسال طلب الاستكمال"); }
       if (x === "save") { const er = NJForm.validate(FIELDS, ft.nd), k = Object.keys(er); FIELDS.forEach(f => { const w = inn.querySelector(`[data-field="${f.k}"]`); w.classList.toggle("bad", !!er[f.k]); w.querySelector(".err").textContent = er[f.k] || ""; }); if (k[0]) return inn.querySelector(`[data-field="${k[0]}"]`).scrollIntoView({ block: "center" }); act(() => NJApi.saveData(id, ft.nd), "تم حفظ التعديلات"); }
-      if (x === "del" && confirm(`سيُحذف ملف «${d.name}» نهائيًا ولا يمكن استرجاعه. هل تريد الحذف؟`)) act(() => NJApi.remove(id), "تم حذف الملف");
+      if (x === "del") askDelete([id]);
       if (x === "print") { document.body.classList.add("rec"); window.print(); document.body.classList.remove("rec"); }
     };
     view();
@@ -236,8 +266,8 @@
   const write = (sheets, name) => XLSX.writeFile(book(sheets), `${name} ${U.today()}.xlsx`);
   function excel(rs, name) { if (!rs.length) return toast("لا توجد ورش لتصديرها"); write([fullSheet(rs, name)], name); }
   function fullSheet(rs, name) {
-    const fs = FIELDS.filter(f => f.type !== "counts"), head = ["رقم الطلب", "رقم العضوية", "الحالة", "تاريخ التسجيل", ...fs.map(f => f.label), "حالة الرخصة", ...NJ.MACHINES];
-    return [name, [head, ...rs.map(r => [r.ref_no, r.membership_no || "", STATUS[r.status].t, U.date(r.created_at), ...fs.map(f => { const v = r.data[f.k]; return f.type === "count" || (["founded", "space"].includes(f.k) && v) ? Number(v) || 0 : v == null || v === "" || (Array.isArray(v) && !v.length) ? "" : U.show(f, r.data); }), LICENSE[U.license(r.data)].t, ...NJ.MACHINES.map(m => Number((r.data.machines || {})[m]) || 0)])]];
+    const fs = FIELDS.filter(f => f.type !== "counts"), head = ["رقم الطلب", "رقم العضوية", "الحالة", "تاريخ التسجيل", ...fs.map(f => f.label), "حالة الرخصة", ...PHOTOS.map(p => p.label), ...NJ.MACHINES];
+    return [name, [head, ...rs.map(r => [r.ref_no, r.membership_no || "", STATUS[r.status].t, U.date(r.created_at), ...fs.map(f => { const v = r.data[f.k]; return f.type === "count" || (["founded", "space"].includes(f.k) && v) ? Number(v) || 0 : v == null || v === "" || (Array.isArray(v) && !v.length) ? "" : U.show(f, r.data); }), LICENSE[U.license(r.data)].t, ...PHOTOS.map(p => r.data[p.k] ? "مرفقة" : "غير مرفقة"), ...NJ.MACHINES.map(m => Number((r.data.machines || {})[m]) || 0)])]];
   }
 
   /* ---------- الأرشيف: نسخة احتياطية واستعادة ---------- */
@@ -263,7 +293,7 @@
       const enc = new TextEncoder(), files = {}, log = [["رقم الطلب", "الورشة", "التاريخ", "من", "إلى", "بواسطة", "ملاحظة"]]; let pics = 0;
       const st = k => k ? (STATUS[k] || { t: k }).t : "";
       ws.forEach(w => { (w.events || []).forEach(e => log.push([w.ref_no, w.data.name, U.date(e.at), st(e.from_status), st(e.to_status), e.by_name || "", e.note || ""]));
-        PHOTOS.forEach(p => { const src = w.photos[p.k]; if (!src) return; const bin = atob(src.split(",")[1]), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); files[`صور/${safe(w.ref_no + " " + w.data.name)} - ${p.label}.jpg`] = [a, { level: 0 }]; pics++; }); });
+        PHOTOS.forEach(p => { const src = w.photos[p.k]; if (!src) return; const bin = atob(src.split(",")[1]), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); files[`صور/${safe(w.ref_no + " " + w.data.name)} - ${p.label}.${src.startsWith("data:image/webp") ? "webp" : "jpg"}`] = [a, { level: 0 }]; pics++; }); });
       files["الورش.xlsx"] = [new Uint8Array(XLSX.write(book([fullSheet(ws, "الورش"), ["سجل القرارات", log]]), { type: "array", bookType: "xlsx" })), { level: 0 }];
       files["backup.json"] = enc.encode(JSON.stringify({ format: FORMAT, version: 1, project: x.project, created_at: new Date().toISOString(), photos: ph, workshops: ws }));
       files["اقرأني.txt"] = enc.encode(`أرشيف نقابة النجارين – طرابلس\r\nالتاريخ: ${U.date(U.today())}\r\nعدد الورش: ${ws.length}\r\nعدد الصور: ${pics}\r\n\r\nالورش.xlsx: للقراءة في Excel\r\nbackup.json: تستعمله المنصة لاستعادة البيانات، لا تعدّله\r\n\r\nللاستعادة: المنصة، ثم الأرشيف، ثم اختيار ملف الأرشيف (ملف zip كاملًا دون فك الضغط)\r\nالملف يحتوي على بيانات شخصية، فاحفظه في مكان آمن.\r\n`);
@@ -282,7 +312,7 @@
     if (NJApi.live && j.project === "__demo__") throw new Error("هذا أرشيف من الوضع التجريبي وبياناته وهمية، فلا يُستعاد إلى المنصة الفعلية.");
     const good = [], bad = [];
     j.workshops.forEach(w => { const ok = w && typeof w.id === "string" && /^[\w-]{3,64}$/.test(w.id) && typeof w.owner_uid === "string" && w.data && typeof w.data === "object" && STATUS[w.status] && !isNaN(Date.parse(w.created_at)) && (!w.membership_no || /^NT-\d{4,}$/.test(w.membership_no)) && !["name", "owner", "national_id", "phone", "municipality"].some(k => !w.data[k]);
-      if (!ok) return bad.push(w); w.photos = Object.fromEntries(Object.entries(w.photos || {}).filter(([k, v]) => PHOTOS.some(p => p.k === k) && /^data:image\/jpeg;base64,[\w+/=]+$/.test(v))); w.events = Array.isArray(w.events) ? w.events : []; good.push(w); });
+      if (!ok) return bad.push(w); w.photos = Object.fromEntries(Object.entries(w.photos || {}).filter(([k, v]) => PHOTOS.some(p => p.k === k) && /^data:image\/(jpeg|webp);base64,[\w+/=]+$/.test(v))); w.events = Array.isArray(w.events) ? w.events : []; good.push(w); });
     return { j, good, bad };
   }
   async function preview(file) {

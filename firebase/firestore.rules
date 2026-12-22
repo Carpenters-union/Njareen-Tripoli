@@ -8,7 +8,7 @@ service cloud.firestore {
 
     function validData(d) {
       return d is map
-        && d.keys().hasOnly(['name','owner','national_id','phone','whatsapp','municipality','area','address','gps','activities','founded','space','tenure','power','generator','w_libyan','w_foreign','w_trainee','machines','license_no','license_expiry','commercial_reg','safety','needs','notes','photo_front','photo_license'])
+        && d.keys().hasOnly(['name','owner','national_id','phone','whatsapp','municipality','area','address','gps','activities','founded','space','tenure','power','generator','w_libyan','w_foreign','w_trainee','machines','license_no','license_expiry','commercial_reg','safety','needs','notes','photo_front','photo_license','photo_receipt'])
         && d.name is string && d.name.size() > 0 && d.name.size() <= 80
         && d.owner is string && d.owner.size() > 0 && d.owner.size() <= 80
         && d.national_id is string && d.national_id.matches('^[0-9]{12}$')
@@ -84,12 +84,12 @@ service cloud.firestore {
       match /photos/{kind} {
         allow get: if isStaff() || (signedIn() && parent().owner_uid == request.auth.uid);
         allow create, update: if signedIn()
-          && kind in ['photo_front','photo_license']
+          && kind in ['photo_front','photo_license','photo_receipt']
           && (parentAfter().owner_uid == request.auth.uid || isAdmin())
           && request.resource.data.keys().hasOnly(['src'])
           && request.resource.data.src is string
           && request.resource.data.src.size() < 500000
-          && request.resource.data.src.matches('^data:image/jpeg;base64,.*');
+          && request.resource.data.src.matches('^data:image/(jpeg|webp);base64,.*');
         allow delete: if isAdmin() || (signedIn() && parent().owner_uid == request.auth.uid);
       }
 

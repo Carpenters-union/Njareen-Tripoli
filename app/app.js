@@ -12,15 +12,15 @@
   /* ---------- الرئيسية ---------- */
   function home(msg) {
     wipe(); const ios = /iphone|ipad/i.test(navigator.userAgent), standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
-    const m = mines.length;
-    const card = mines.map(({ row: m, token }) => `<section class="card"><header><b>${h(m.data.name)}</b><img src="../logo/emblem-light.svg" alt=""></header>
+    const m = mines.length, live = mines.some(x => !x.gone);
+    const card = mines.map(({ row: m, token, gone }) => gone ? `<section class="card off"><header><b>${h(m.data.name)}</b></header><dl><dt>الحالة</dt><dd>محذوف</dd><dt>رقم الطلب</dt><dd>${h(m.ref_no)}</dd></dl></section><p class="note bad">حذفت إدارة النقابة هذا الطلب. تواصل معها لمعرفة السبب، ويمكنك التسجيل من جديد.</p><p style="margin:-6px 0 26px"><button class="btn ghost wide" data-a="forget" data-t="${token}">إزالة البطاقة من الهاتف</button></p>` : `<section class="card"><header><b>${h(m.data.name)}</b><img src="../logo/emblem-light.svg" alt=""></header>
       <dl><dt>الحالة</dt><dd>${U.badge(STATUS, m.status)}</dd><dt>رقم الطلب</dt><dd>${h(m.ref_no)}</dd>${m.membership_no ? `<dt>رقم العضوية</dt><dd>${h(m.membership_no)}</dd>` : ""}<dt>صاحب الورشة</dt><dd>${h(m.data.owner)}</dd><dt>البلدية</dt><dd>${h(m.data.municipality)}</dd></dl></section>
       ${m.admin_note && m.status !== "approved" ? `<p class="note ${m.status === "rejected" ? "bad" : ""}"><b>ملاحظة النقابة:</b> ${h(m.admin_note)}</p>` : ""}<p style="margin:-6px 0 26px"><button class="btn ${m.status === "needs_info" ? "" : "ghost"} wide" data-a="edit" data-t="${token}">${m.status === "needs_info" ? "استكمال البيانات" : "تعديل بيانات الورشة"}</button></p>`).join("");
     const cont = draft.started && !draft.editing;
     root.innerHTML = `${bar}<header class="hero"><img class="flag" src="../shared/flag-libya.svg" alt="علم ليبيا"><img src="../logo/emblem-light.svg" alt=""><h1>نقابة النجارين</h1><p>طرابلس</p></header><div class="joint"></div>
       <main class="body">${msg ? `<p class="note bad">${h(msg)}</p>` : ""}${card}
-      ${m ? `<div class="stack"><button class="btn wide" data-a="refresh">تحديث حالة الطلب</button><button class="btn ghost wide" data-a="another">${cont ? "متابعة تسجيل الورشة الأخرى" : "تسجيل ورشة أخرى"}</button></div>`
-        : `<h2>سجّل ورشتك لدى النقابة</h2><p class="lead">ستحتاج إلى الرقم الوطني ورقم الرخصة إن وُجدت. تُحفظ إجاباتك أثناء الكتابة، فيمكنك التوقف والعودة لاحقًا.</p>
+      ${m ? `<div class="stack">${live ? `<button class="btn wide" data-a="refresh">تحديث حالة الطلب</button>` : ""}<button class="btn ghost wide" data-a="another">${cont ? (live ? "متابعة تسجيل الورشة الأخرى" : "متابعة التسجيل") : live ? "تسجيل ورشة أخرى" : "تسجيل من جديد"}</button></div>`
+        : `<h2>سجّل ورشتك لدى النقابة</h2><p class="lead">ستحتاج إلى الرقم الوطني ورقم الرخصة إن وُجدت، وصورة إيصال الدفع. تُحفظ إجاباتك أثناء الكتابة، فيمكنك التوقف والعودة لاحقًا.</p>
           <div class="stack"><button class="btn honey wide" data-a="start">${cont ? "متابعة التسجيل" : "بدء التسجيل"}</button>${cont ? `<button class="btn ghost wide" data-a="restart">البدء من جديد</button>` : ""}</div>`}
       ${!standalone && window.NJ_BIP ? `<p style="margin-top:18px"><button class="btn ghost wide" data-a="install">تثبيت التطبيق على الهاتف</button></p>` : !standalone && ios ? `<p class="lead" style="margin-top:18px">لتثبيت التطبيق على آيفون: اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية».</p>` : ""}
       ${window.NJ_CONFIG.ORG_PHONE ? `<p class="lead" style="margin-top:18px">للاستفسار اتصل بالنقابة: <a href="tel:${h(window.NJ_CONFIG.ORG_PHONE)}" dir="ltr">${h(window.NJ_CONFIG.ORG_PHONE)}</a></p>` : ""}</main>`;
@@ -35,6 +35,7 @@
         if (draft.started && !confirm("لديك استمارة غير مكتملة وستُحذف إذا بدأت التعديل. هل تتابع؟")) return;
         draft = { token: one.token, data: JSON.parse(JSON.stringify(one.row.data)), photos: {}, step: 0, started: true, editing: true }; step(0); }
       if (a === "refresh") sync(true);
+      if (a === "forget") { mines = mines.filter(x => x.token !== btn.dataset.t); store(); home(); }
       if (a === "install") { await ask(); home(); }
     };
   }
@@ -42,7 +43,7 @@
   async function sync(loud) {
     if (!mines.length) return;
     let bad = "";
-    for (const x of mines) try { x.row = lite(await NJApi.mine(x.token)); } catch (e) { bad = e.code === "NOT_FOUND" ? e.message : "تعذر التحديث. تحقق من اتصالك بالإنترنت."; }
+    for (const x of mines) try { x.row = lite(await NJApi.mine(x.token)); delete x.gone; } catch (e) { if (e.code === "NOT_FOUND") x.gone = true; bad = e.code === "NOT_FOUND" ? e.message : "تعذر التحديث. تحقق من اتصالك بالإنترنت."; }
     store(); if (root.querySelector(".hero") && !root.querySelector(".refno")) home();
     if (loud) toast(bad || "تم التحديث");
   }
@@ -71,14 +72,24 @@
       draft.step = i + 1; keep(); step(i + 1);
     };
   }
-  const shrink = file => new Promise((res, rej) => {
-    const u = URL.createObjectURL(file), im = new Image();
-    im.onload = () => { const k = Math.min(1, 1100 / Math.max(im.width, im.height)), c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); let q = .7, out; do { out = c.toDataURL("image/jpeg", q); q -= .12; } while (out.length > 350000 && q > .2); res(out); };
+  /* تصغير الصورة قبل الإرسال: نخفض الجودة أولًا، ثم الأبعاد، حتى تنزل عن الحد المحدد في fields.js */
+  const shrink = (file, max, kb) => new Promise((res, rej) => {
+    const u = URL.createObjectURL(file), im = new Image(), limit = kb * 1024 * 4 / 3;
+    im.onload = () => {
+      URL.revokeObjectURL(u); let best = "";
+      const c = document.createElement("canvas"), g = c.getContext("2d"), type = (() => { const t = document.createElement("canvas"); t.width = t.height = 1; return t.toDataURL("image/webp").startsWith("data:image/webp") ? "image/webp" : "image/jpeg"; })();
+      for (const side of [max, max * .85, max * .7, max * .55]) {
+        const k = Math.min(1, side / Math.max(im.width, im.height)); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+        g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = "high"; g.drawImage(im, 0, 0, c.width, c.height);
+        for (const q of [.7, .6, .5, .42]) { best = c.toDataURL(type, q); if (best.length <= limit) return res(best); }
+      }
+      res(best);
+    };
     im.onerror = () => { URL.revokeObjectURL(u); rej(); }; im.src = u;
   });
   function review(err) {
     wipe(); const d = draft.data;
-    const photos = PHOTOS.map(p => { const img = draft.photos[p.k], had = d[p.k]; return `<div class="photo">${img ? `<img src="${img}" alt="${h(p.label)}">` : ""}<div><b>${h(p.label)}</b><label class="btn ghost">${img || had ? "تغيير الصورة" : "التقاط أو اختيار صورة"}<input type="file" accept="image/*" data-photo="${p.k}"></label>${img || had ? `<button class="del" data-del="${p.k}">حذف</button>` : ""}${had && !img ? `<small>صورة مرفقة سابقًا</small>` : ""}</div></div>`; }).join("");
+    const photos = PHOTOS.map(p => { const img = draft.photos[p.k], had = d[p.k]; return `<div class="photo">${img ? `<img src="${img}" alt="${h(p.label)}">` : ""}<div><b>${h(p.label)}</b><div class="pick"><label class="btn ghost">${img || had ? "إعادة التقاط" : "التقاط صورة"}<input type="file" accept="image/*" capture="environment" data-photo="${p.k}" aria-label="التقاط ${h(p.label)}"></label><label class="btn ghost">من المعرض<input type="file" accept="image/*" data-photo="${p.k}" aria-label="اختيار ${h(p.label)} من المعرض"></label></div>${img || had ? `<button class="del" data-del="${p.k}">حذف</button>` : ""}${had && !img ? `<small>صورة مرفقة سابقًا</small>` : ""}</div></div>`; }).join("");
     const rev = STEPS.map((s, i) => `<section class="rev"><h3>${h(s.title)}<button data-go="${i}" aria-label="تعديل ${h(s.title)}">تعديل</button></h3><dl>${s.fields.map(f => `<dt>${h(f.label)}</dt><dd>${h(U.show(f, d))}</dd>`).join("")}</dl></section>`).join("");
     root.innerHTML = frame(STEPS.length, "الصور والمراجعة", `${err ? `<p class="note bad" role="alert">${h(err)}</p>` : ""}${photos}${rev}
       <label class="agree"><input type="checkbox" id="agree" ${draft.agree ? "checked" : ""}><span>أقر بصحة هذه البيانات، وأوافق على أن تحفظها نقابة النجارين وتستعملها في أعمالها وتقاريرها.</span></label><p class="err" id="ag" role="alert"></p>`, draft.editing ? "إرسال التعديلات" : "إرسال التسجيل");
@@ -86,7 +97,7 @@
     root.onchange = async e => {
       if (e.target.id === "agree") { draft.agree = e.target.checked; root.querySelector("#ag").textContent = ""; keep(); }
       const k = e.target.dataset.photo, f = e.target.files && e.target.files[0];
-      if (k && f) { try { draft.photos[k] = await shrink(f); delete d[k]; keep(); const y = scrollY; review(); scrollTo(0, y); } catch { toast("تعذر فتح هذه الصورة. جرّب صورة أخرى بصيغة JPG."); } }
+      if (k && f) { try { draft.photos[k] = await shrink(f, ...(({ max, kb }) => [max, kb])(PHOTOS.find(p => p.k === k))); delete d[k]; keep(); const y = scrollY; review(); scrollTo(0, y); } catch { toast("تعذر فتح هذه الصورة. جرّب صورة أخرى بصيغة JPG."); } }
     };
     root.onclick = async e => {
       const g = e.target.closest("[data-go]"), x = e.target.closest("[data-del]");
