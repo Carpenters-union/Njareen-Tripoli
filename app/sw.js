@@ -1,5 +1,5 @@
 /* يفتح التطبيق دون إنترنت بعد أول زيارة، ويحدّث ملفاته في الخلفية */
-const V = "nj-4", S = "../shared/";
+const V = "nj-6", S = "../shared/";
 const FILES = ["./index.html", "./app.js", "./app.css", "./manifest.webmanifest", S + "base.css", S + "flag-libya.svg", S + "config.js", S + "fields.js", S + "form.js", S + "api.js", S + "vendor/firebase.js", "../logo/emblem-light.svg", "../logo/emblem.svg",
   ...["plex-arabic-400", "plex-arabic-500", "plex-arabic-700", "plex-latin-400", "plex-latin-500", "plex-latin-700", "kufi-arabic-700", "kufi-latin-700"].map(f => S + "fonts/" + f + ".woff2")];
 self.addEventListener("install", e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
