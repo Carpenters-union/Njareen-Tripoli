@@ -55,6 +55,15 @@ service cloud.firestore {
         && request.resource.data.updated_at == request.time
         && validData(request.resource.data.data);
 
+      // استعادة ورشة مفقودة من الأرشيف: للمدير فقط
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['owner_uid','status','admin_note','membership_no','created_at','updated_at','data'])
+        && request.resource.data.owner_uid is string
+        && request.resource.data.status in ['pending','approved','needs_info','rejected']
+        && request.resource.data.created_at is timestamp
+        && request.resource.data.updated_at == request.time
+        && validData(request.resource.data.data);
+
       // صاحب الورشة يعدّل بياناته فقط، ويعود طلبه إلى المراجعة
       allow update: if signedIn()
         && resource.data.owner_uid == request.auth.uid
@@ -76,7 +85,7 @@ service cloud.firestore {
         allow get: if isStaff() || (signedIn() && parent().owner_uid == request.auth.uid);
         allow create, update: if signedIn()
           && kind in ['photo_front','photo_license']
-          && parentAfter().owner_uid == request.auth.uid
+          && (parentAfter().owner_uid == request.auth.uid || isAdmin())
           && request.resource.data.keys().hasOnly(['src'])
           && request.resource.data.src is string
           && request.resource.data.src.size() < 500000

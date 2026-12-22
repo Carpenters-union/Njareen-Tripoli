@@ -51,16 +51,16 @@
   async function refresh() { const sig = x => x.map(r => r.id + r.updated_at + r.status).join(), old = sig(rows); rows = await NJApi.list(); loadedAt = new Date(); return old !== sig(rows); }
 
   /* ---------- الهيكل ---------- */
-  const NAV = { overview: "التحليلات", workshops: "الورش", reports: "التقارير" };
+  const NAV = { overview: "التحليلات", workshops: "الورش", reports: "التقارير", archive: "الأرشيف" };
   function route() {
-    const v = NAV[location.hash.slice(1)] ? location.hash.slice(1) : "overview", wait = rows.filter(r => r.status === "pending").length;
+    const v = NAV[location.hash.slice(1)] && (canEdit() || location.hash !== "#archive") ? location.hash.slice(1) : "overview", wait = rows.filter(r => r.status === "pending").length;
     root.innerHTML = `${NJApi.live ? "" : `<div class="demo-bar">وضع تجريبي: الورش والأرقام المعروضة وهمية. <button class="btn sm ghost" id="rs">إعادة البيانات التجريبية</button></div>`}
-      <div class="shell"><nav class="side" aria-label="القائمة الرئيسية"><img class="flag" src="../shared/flag-libya.svg" alt="علم ليبيا"><img class="logo" src="../logo/logo-horizontal-light.svg" alt="نقابة النجارين طرابلس">${Object.entries(NAV).map(([k, t]) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ""}>${t}${k === "workshops" && wait ? `<b title="بانتظار المراجعة">${wait}</b>` : ""}</a>`).join("")}
+      <div class="shell"><nav class="side" aria-label="القائمة الرئيسية"><img class="flag" src="../shared/flag-libya.svg" alt="علم ليبيا"><img class="logo" src="../logo/logo-horizontal-light.svg" alt="نقابة النجارين طرابلس">${Object.entries(NAV).filter(x => x[0] !== "archive" || canEdit()).map(([k, t]) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ""}>${t}${k === "workshops" && wait ? `<b title="بانتظار المراجعة">${wait}</b>` : ""}</a>`).join("")}
       <div class="who">${h(me.name)}<br>${me.role === "admin" ? "مدير" : "اطلاع فقط"}<br><button id="cp">تغيير الرقم السري</button><br><button id="out">تسجيل الخروج</button></div></nav><main class="main" id="main"></main></div>`;
     $("#cp").onclick = changePin;
     $("#out").onclick = async () => { await NJApi.logout(); me = null; login(); };
     if ($("#rs")) $("#rs").onclick = async () => { NJApi.reset(); await refresh(); route(); };
-    ({ overview, workshops, reports })[v]();
+    ({ overview, workshops, reports, archive })[v]();
   }
   const muniOpts = v => `<option value="">كل البلديات</option>` + NJ.MUNICIPALITIES.map(m => `<option ${m === v ? "selected" : ""}>${h(m)}</option>`).join("");
   const mapOpts = (all, map, v) => `<option value="">${all}</option>` + Object.entries(map).map(([k, s]) => `<option value="${k}" ${k === v ? "selected" : ""}>${s.t || s}</option>`).join("");
@@ -100,6 +100,7 @@
     $("#main").innerHTML = `<div class="head"><h1>التحليلات</h1><select class="inp" id="om" aria-label="البلدية" style="width:auto;min-height:40px;padding:5px 10px">${muniOpts(O.m)}</select><button class="btn ghost" id="rf">تحديث البيانات</button></div>
       <div class="kpis"><button class="kpi" data-go=""><span>الورش المسجلة</span><strong>${U.num(rs.length)}</strong><small>منها ${rs.filter(r => r.status === "approved").length} معتمدة، دون المرفوضة</small></button><button class="kpi" data-go="s:pending"><span>بانتظار المراجعة</span><strong>${wait}</strong><small>${wait ? "اضغط لعرضها" : "لا توجد طلبات معلقة"}</small></button>
       <div class="kpi"><span>العاملون في الورش</span><strong>${U.num(sum(rs, r => U.workers(r.data)))}</strong><small>منهم ${U.num(sum(rs, r => r.data.w_trainee))} متدربون</small></div><button class="kpi" data-go="l:expired"><span>رخص منتهية</span><strong>${lic("expired")}</strong><small>و${lic("soon")} تنتهي خلال ${W} يومًا</small></button></div>
+      ${canEdit() && rs.length && backupAge() > 7 ? `<p class="dup">${backupAge() === Infinity ? "لم تُحفظ نسخة احتياطية من هذا الجهاز بعد." : `آخر نسخة احتياطية من هذا الجهاز قبل ${backupAge()} يومًا.`} <a href="#archive">احفظ نسخة الآن</a></p>` : ""}
       ${ins.length ? `<section class="read"><h2>ما تقوله البيانات</h2><ul>${ins.map(x => `<li>${h(x)}</li>`).join("")}</ul></section>` : ""}
       ${rs.length ? `<div class="grid"><section class="panel w8"><h2>التسجيل خلال آخر 12 شهرًا</h2>${monthly(rs)}</section><section class="panel w4"><h2>حالة الرخص</h2>${hbar(licItems(rs), "ورشة", rs.length)}</section>
       <section class="panel"><h2>الورش حسب البلدية</h2>${hbar(count(rs, r => r.data.municipality), "ورشة", rs.length)}</section><section class="panel"><h2>العمالة حسب البلدية</h2>${workers(rs)}</section>
@@ -168,7 +169,7 @@
   /* ---------- شهادة الاعتماد ---------- */
   async function certificate(r) {
     const d = r.data, L = NJApi.store, today = U.today();
-    let on = r.updated_at; try { on = ((await NJApi.events(r.id)).find(e => e.to_status === "approved") || { at: on }).at; } catch {}
+    let on = r.updated_at; try { const e = (await NJApi.events(r.id)).find(x => x.to_status === "approved"); if (e) on = e.orig_at || e.at; } catch {}
     document.body.insertAdjacentHTML("beforeend", `<div class="cw" role="dialog" aria-modal="true" aria-label="شهادة الاعتماد"><form class="cbar"><h2>شهادة اعتماد</h2>
       <label>اسم رئيس النقابة<input class="inp" id="cp1" maxlength="60" value="${h(L.get("nj_chair") || "")}" placeholder="يُطبع تحت التوقيع"></label>
       <label>صالحة حتى (اختياري)<input class="inp" id="cp2" type="date" min="${today}"></label>
@@ -227,15 +228,83 @@
       ${rs.length ? `<div class="facts"><div>الورش<b>${U.num(rs.length)}</b></div><div>العاملون<b>${U.num(sum(rs, r => U.workers(r.data)))}</b></div><div>البلديات<b>${byMuni(rs).length}</b></div><div>رخص منتهية<b>${rs.filter(r => U.license(r.data) === "expired").length}</b></div></div>
       ${build(rs).map(p => `<section><h3>${h(p.t)}</h3>${p.html || (p.body.length ? tbl(p.head, p.body, p.foot) : "<p>لا توجد بيانات.</p>")}</section>`).join("")}<div class="sign"><div>معدّ التقرير</div><div>رئيس النقابة</div></div>` : `<p class="sub">لا توجد ورش تطابق هذه الخيارات. غيّر الحالة أو الفترة.</p>`}`;
   }
-  function write(sheets, name) {
+  function book(sheets) {
     const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
     sheets.forEach(([t, a]) => { const ws = XLSX.utils.aoa_to_sheet(a); ws["!cols"] = a[0].map((_, i) => ({ wch: Math.min(40, Math.max(...a.slice(0, 200).map(r => String(r[i] ?? "").length)) + 3) })); XLSX.utils.book_append_sheet(wb, ws, t.slice(0, 31)); });
-    XLSX.writeFile(wb, `${name} ${U.today()}.xlsx`);
+    return wb;
   }
-  function excel(rs, name) {
-    if (!rs.length) return toast("لا توجد ورش لتصديرها");
+  const write = (sheets, name) => XLSX.writeFile(book(sheets), `${name} ${U.today()}.xlsx`);
+  function excel(rs, name) { if (!rs.length) return toast("لا توجد ورش لتصديرها"); write([fullSheet(rs, name)], name); }
+  function fullSheet(rs, name) {
     const fs = FIELDS.filter(f => f.type !== "counts"), head = ["رقم الطلب", "رقم العضوية", "الحالة", "تاريخ التسجيل", ...fs.map(f => f.label), "حالة الرخصة", ...NJ.MACHINES];
-    write([[name, [head, ...rs.map(r => [r.ref_no, r.membership_no || "", STATUS[r.status].t, U.date(r.created_at), ...fs.map(f => { const v = r.data[f.k]; return f.type === "count" || (["founded", "space"].includes(f.k) && v) ? Number(v) || 0 : v == null || v === "" || (Array.isArray(v) && !v.length) ? "" : U.show(f, r.data); }), LICENSE[U.license(r.data)].t, ...NJ.MACHINES.map(m => Number((r.data.machines || {})[m]) || 0)])]]], name);
+    return [name, [head, ...rs.map(r => [r.ref_no, r.membership_no || "", STATUS[r.status].t, U.date(r.created_at), ...fs.map(f => { const v = r.data[f.k]; return f.type === "count" || (["founded", "space"].includes(f.k) && v) ? Number(v) || 0 : v == null || v === "" || (Array.isArray(v) && !v.length) ? "" : U.show(f, r.data); }), LICENSE[U.license(r.data)].t, ...NJ.MACHINES.map(m => Number((r.data.machines || {})[m]) || 0)])]];
+  }
+
+  /* ---------- الأرشيف: نسخة احتياطية واستعادة ---------- */
+  const backupAge = () => { const t = Date.parse(NJApi.store.get("nj_backup") || ""); return isNaN(t) ? Infinity : Math.floor((Date.now() - t) / 864e5); };
+  const FORMAT = "njareen-backup", safe = t => String(t).replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").trim().slice(0, 60);
+  let busyA = false;
+  function archive() {
+    const at = NJApi.store.get("nj_backup");
+    $("#main").innerHTML = `<div class="head"><h1>الأرشيف</h1></div><div class="arc"><section class="panel"><h2>حفظ نسخة احتياطية</h2><p>ملف واحد فيه كل الورش وصورها وسجل القرارات: جدول Excel للقراءة، ونسخة تستعيد منها المنصة البيانات.</p>
+      <p class="when">${at ? `آخر نسخة من هذا الجهاز: <b>${U.date(at)}</b>` : "لم تُحفظ نسخة من هذا الجهاز بعد."}</p><label class="ck"><input type="checkbox" id="ph" checked> تضمين صور الورش والرخص</label>
+      <button class="btn" id="bk">تنزيل النسخة الاحتياطية</button><p class="st" id="s1" role="status"></p><p class="tipx">الملف يحتوي على أرقام وطنية. احفظه في قرص خارجي أو مكان خاص بالنقابة، ولا ترسله في مجموعات واتساب ولا ترفعه إلى GitHub.</p></section>
+      <section class="panel"><h2>استعادة من نسخة احتياطية</h2><p>تُرجع الورش الناقصة من المنصة فقط. الورش الموجودة تبقى كما هي ولا تُستبدل.</p><label class="btn ghost" style="margin:16px 0 0">اختيار ملف الأرشيف<input type="file" id="rf2" accept=".zip,application/zip" class="hid"></label><div class="st" id="s2" role="status"></div></section></div>`;
+    $("#bk").onclick = backup; $("#rf2").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) preview(f); };
+  }
+  window.addEventListener("beforeunload", e => { if (busyA) e.preventDefault(); });
+  async function backup() {
+    if (busyA) return; const b = $("#bk"), ph = $("#ph").checked, say = t => { const x = $("#s1"); if (x) x.textContent = t; };
+    busyA = true; open = "backup"; b.disabled = true; say("جارٍ جمع البيانات…");
+    try {
+      const x = await NJApi.exportAll(ph, (n, t) => { say(`جُمعت ${n} من ${t} ورشة`); touch(); }), ws = x.workshops;
+      if (!ws.length) { say("لا توجد ورش لحفظها بعد."); return; }
+      say("جارٍ إنشاء الملف…"); await new Promise(r => setTimeout(r, 30));
+      const enc = new TextEncoder(), files = {}, log = [["رقم الطلب", "الورشة", "التاريخ", "من", "إلى", "بواسطة", "ملاحظة"]]; let pics = 0;
+      const st = k => k ? (STATUS[k] || { t: k }).t : "";
+      ws.forEach(w => { (w.events || []).forEach(e => log.push([w.ref_no, w.data.name, U.date(e.at), st(e.from_status), st(e.to_status), e.by_name || "", e.note || ""]));
+        PHOTOS.forEach(p => { const src = w.photos[p.k]; if (!src) return; const bin = atob(src.split(",")[1]), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); files[`صور/${safe(w.ref_no + " " + w.data.name)} - ${p.label}.jpg`] = [a, { level: 0 }]; pics++; }); });
+      files["الورش.xlsx"] = [new Uint8Array(XLSX.write(book([fullSheet(ws, "الورش"), ["سجل القرارات", log]]), { type: "array", bookType: "xlsx" })), { level: 0 }];
+      files["backup.json"] = enc.encode(JSON.stringify({ format: FORMAT, version: 1, project: x.project, created_at: new Date().toISOString(), photos: ph, workshops: ws }));
+      files["اقرأني.txt"] = enc.encode(`أرشيف نقابة النجارين – طرابلس\r\nالتاريخ: ${U.date(U.today())}\r\nعدد الورش: ${ws.length}\r\nعدد الصور: ${pics}\r\n\r\nالورش.xlsx: للقراءة في Excel\r\nbackup.json: تستعمله المنصة لاستعادة البيانات، لا تعدّله\r\n\r\nللاستعادة: المنصة، ثم الأرشيف، ثم اختيار ملف الأرشيف (ملف zip كاملًا دون فك الضغط)\r\nالملف يحتوي على بيانات شخصية، فاحفظه في مكان آمن.\r\n`);
+      const zip = await new Promise((ok, no) => fflate.zip(files, { level: 6 }, (e, d) => e ? no(e) : ok(d)));
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([zip], { type: "application/zip" })); a.download = `أرشيف نقابة النجارين ${U.today()}.zip`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      NJApi.store.set("nj_backup", new Date().toISOString()); if ($(".when")) $(".when").innerHTML = `آخر نسخة من هذا الجهاز: <b>${U.date(U.today())}</b>`;
+      say(`نُزّلت نسخة فيها ${ws.length} ورشة و${pics} صورة. تأكد من وجود الملف في مجلد التنزيلات.`);
+    } catch (e) { say("لم تكتمل النسخة ولم يُحفظ ملف. " + e.message); }
+    finally { busyA = false; open = null; b.disabled = false; }
+  }
+  /* فحص الملف قبل أي كتابة */
+  function readBackup(u8) {
+    let j; try { const z = fflate.unzipSync(u8, { filter: f => f.name === "backup.json" }); j = JSON.parse(new TextDecoder().decode(z["backup.json"])); } catch { throw new Error("هذا الملف ليس أرشيفًا صالحًا من المنصة. اختر ملف zip الأصلي دون تعديل."); }
+    if (j.format !== FORMAT || !Array.isArray(j.workshops)) throw new Error("هذا الملف ليس أرشيفًا صالحًا من المنصة.");
+    if (j.version !== 1) throw new Error("هذا الأرشيف من إصدار أحدث من المنصة. حدّث المنصة أولًا.");
+    if (NJApi.live && j.project === "__demo__") throw new Error("هذا أرشيف من الوضع التجريبي وبياناته وهمية، فلا يُستعاد إلى المنصة الفعلية.");
+    const good = [], bad = [];
+    j.workshops.forEach(w => { const ok = w && typeof w.id === "string" && /^[\w-]{3,64}$/.test(w.id) && typeof w.owner_uid === "string" && w.data && typeof w.data === "object" && STATUS[w.status] && !isNaN(Date.parse(w.created_at)) && (!w.membership_no || /^NT-\d{4,}$/.test(w.membership_no)) && !["name", "owner", "national_id", "phone", "municipality"].some(k => !w.data[k]);
+      if (!ok) return bad.push(w); w.photos = Object.fromEntries(Object.entries(w.photos || {}).filter(([k, v]) => PHOTOS.some(p => p.k === k) && /^data:image\/jpeg;base64,[\w+/=]+$/.test(v))); w.events = Array.isArray(w.events) ? w.events : []; good.push(w); });
+    return { j, good, bad };
+  }
+  async function preview(file) {
+    const out = $("#s2"); out.textContent = "جارٍ فحص الملف…";
+    try {
+      const { j, good, bad } = readBackup(new Uint8Array(await file.arrayBuffer())); await refresh();
+      const ids = new Set(rows.map(r => r.id)), nums = new Set(rows.map(r => r.membership_no).filter(Boolean)), miss = good.filter(w => !ids.has(w.id)), clash = miss.filter(w => w.membership_no && nums.has(w.membership_no)), todo = miss.filter(w => !clash.includes(w));
+      out.innerHTML = `<dl><dt>تاريخ النسخة</dt><dd>${U.date(j.created_at)}</dd><dt>الورش فيها</dt><dd>${j.workshops.length}</dd><dt>موجودة في المنصة</dt><dd>${good.length - miss.length}</dd><dt>ناقصة وستُستعاد</dt><dd>${todo.length}</dd></dl>
+        ${clash.length ? `<p class="dup">لن تُستعاد ${clash.length} لأن رقم عضويتها مُعطى الآن لورشة أخرى: ${clash.map(w => h(w.data.name + " " + w.membership_no)).join("، ")}</p>` : ""}${bad.length ? `<p class="dup">سجلات غير صالحة وستُتجاوز: ${bad.length}</p>` : ""}
+        ${todo.length ? `<p>${todo.slice(0, 8).map(w => h(w.data.name)).join("، ")}${todo.length > 8 ? ` و${todo.length - 8} غيرها` : ""}</p>${j.photos ? "" : `<p class="dup">هذه النسخة حُفظت دون صور.</p>`}<button class="btn" id="go">استعادة ${todo.length} ورشة</button><p id="s3" role="status"></p>` : `<p><b>لا توجد ورش ناقصة. كل ما في النسخة موجود في المنصة.</b></p>`}`;
+      if ($("#go")) $("#go").onclick = () => restore(todo);
+    } catch (e) { out.textContent = e.message; }
+  }
+  async function restore(todo) {
+    if (busyA) return; busyA = true; open = "restore"; $("#go").disabled = true; let n = 0;
+    const say = t => { const x = $("#s3"); if (x) x.textContent = t; };
+    try {
+      const max = Math.max(0, ...todo.map(w => Number((w.membership_no || "").slice(3)) || 0)); if (max) await NJApi.fixCounter(max);
+      for (const w of todo) { if (await NJApi.restoreOne(w) === "restored") n++; say(`استُعيدت ${n} من ${todo.length}`); touch(); }
+      await refresh(); busyA = false; open = null; route(); $("#s2").innerHTML = `<p><b>تمت استعادة ${n} ورشة.</b></p>`;
+    } catch (e) { say(`استُعيدت ${n} من ${todo.length} ثم توقفت العملية. ${e.code === "DENIED" ? "انشر قواعد الحماية الجديدة (firestore.rules) في Firebase ثم أعد المحاولة." : e.message + " يمكنك إعادة المحاولة، ولن تتكرر الورش."}`); await refresh().catch(() => {}); if ($("#go")) $("#go").disabled = false; }
+    finally { busyA = false; open = null; }
   }
 
   const tip = document.getElementById("tip");

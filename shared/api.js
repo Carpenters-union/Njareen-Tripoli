@@ -74,6 +74,16 @@
     async login(_e, pin) { if (await hash(pin) !== ls.get("nj_demo_pin")) throw fail("LOGIN"); ss.set(true); return this.session(); },
     async changePin(old, pin) { if (await hash(old) !== ls.get("nj_demo_pin")) throw fail("LOGIN"); await this.setPin(pin); },
     async logout() { ss.set(false); },
+    async exportAll(photos, tick) {
+      const v = load(); tick(v.length, v.length);
+      return { project: "__demo__", workshops: v.map(x => { const w = clone(x), ph = {}; NJ.PHOTOS.forEach(p => { if (w.data[p.k]) { if (photos) ph[p.k] = w.data[p.k]; w.data[p.k] = true; } }); return { ...w, owner_uid: x.edit_token, photos: ph }; }) };
+    },
+    async restoreOne(w) {
+      const v = load(); if (v.some(x => x.id === w.id)) return "exists";
+      const d = clone(w.data); NJ.PHOTOS.forEach(p => { if (w.photos[p.k]) d[p.k] = w.photos[p.k]; else delete d[p.k]; });
+      v.push({ id: w.id, edit_token: w.owner_uid, ref_no: w.ref_no, status: w.status, admin_note: w.admin_note, membership_no: w.membership_no, created_at: w.created_at, updated_at: new Date().toISOString(), events: w.events || [], data: d }); save(v); return "restored";
+    },
+    async fixCounter() {},
     forget() { ls.del("nj_demo_pin"); ls.del(KEY); ss.set(false); },
     async list() { return clone(load()).sort((a, b) => a.created_at < b.created_at ? 1 : -1); },
     async setStatus(i, st, note) { const v = load(); setSt(v, v.find(x => x.id === i), st, note, "مستخدم تجريبي"); save(v); },
@@ -151,6 +161,31 @@
       const ev = await F.getDocs(F.collection(db, "workshops", id, "events")), b = F.writeBatch(db);
       ev.forEach(s => b.delete(s.ref)); KINDS.forEach(k => b.delete(F.doc(db, "workshops", id, "photos", k))); b.delete(W(db, id)); await b.commit(); cache.delete(id);
     }),
+    /* نسخة كاملة: أي خطأ يوقف العملية حتى لا تُحفظ نسخة ناقصة دون علم المستخدم */
+    exportAll: (photos, tick) => tryIt(async ({ db }) => {
+      const docs = []; (await F.getDocs(F.collection(db, "workshops"))).forEach(s => docs.push(s));
+      const out = new Array(docs.length); let next = 0, done = 0;
+      const work = async () => {
+        while (next < docs.length) {
+          const i = next++, s = docs[i], w = { ...shape(s), owner_uid: s.data().owner_uid, photos: {}, events: [] };
+          (await F.getDocs(F.collection(db, "workshops", s.id, "events"))).forEach(e => w.events.push({ ...e.data(), at: iso(e.data().at) }));
+          if (photos) for (const k of KINDS) if (w.data[k]) { const p = await F.getDoc(F.doc(db, "workshops", s.id, "photos", k)); if (p.exists()) w.photos[k] = p.data().src; }
+          out[i] = w; tick(++done, docs.length);
+        }
+      };
+      await Promise.all(Array.from({ length: 6 }, work)); return { project: C.FIREBASE.projectId, workshops: out };
+    }),
+    restoreOne: w => tryIt(async ({ auth, db }) => {
+      const ref = W(db, w.id); if ((await F.getDoc(ref)).exists()) return "exists";
+      const d = plain(w.data), ap = (w.events || []).filter(e => e.to_status === "approved").map(e => e.orig_at || e.at).sort().pop(); KINDS.forEach(k => { if (w.photos[k]) d[k] = true; else delete d[k]; });
+      const b = F.writeBatch(db);
+      b.set(ref, { owner_uid: w.owner_uid, status: w.status, admin_note: w.admin_note || "", membership_no: w.membership_no || null, created_at: F.Timestamp.fromDate(new Date(w.created_at)), updated_at: now(), data: d });
+      putPhotos(b, db, w.id, w.photos);
+      b.set(F.doc(F.collection(db, "workshops", w.id, "events")), { at: now(), from_status: null, to_status: w.status, note: "استعادة من الأرشيف", by_name: who.name, by_uid: auth.currentUser.uid, orig_at: ap || null });
+      await b.commit(); return "restored";
+    }),
+    /* حتى لا يُعطى رقم عضوية مستعاد لورشة أخرى */
+    fixCounter: max => tryIt(({ db }) => F.runTransaction(db, async t => { const r = F.doc(db, "counters", "membership"), c = await t.get(r); if (!c.exists() || c.data().n < max) t.set(r, { n: max }); })),
     events: id => tryIt(async ({ db }) => { const r = []; (await F.getDocs(F.collection(db, "workshops", id, "events"))).forEach(s => r.push({ ...s.data(), at: iso(s.data().at) })); return r.sort((a, b) => a.at < b.at ? 1 : -1); })
   };
   window.NJApi = Object.assign(live ? real : demo, { live, uuid, pinOnly: !live || !!C.ADMIN_EMAIL, store: ls });
