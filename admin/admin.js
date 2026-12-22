@@ -127,7 +127,7 @@
   }
 
   /* ---------- ملف الورشة ---------- */
-  function close() { document.querySelector(".veil")?.remove(); document.querySelector(".drawer")?.remove(); document.onkeydown = null; open = null; }
+  function close() { document.querySelector(".veil")?.remove(); document.querySelector(".drawer")?.remove(); document.querySelector(".cw")?.remove(); document.onkeydown = null; open = null; }
   function drawer(id) {
     close(); const r = rows.find(x => x.id === id), d = r.data; open = id;
     document.body.insertAdjacentHTML("beforeend", `<div class="veil"></div><aside class="drawer" role="dialog" aria-modal="true" aria-label="${h(d.name)}"><header><button class="x" aria-label="إغلاق">×</button><h2>${h(d.name)}</h2><div class="meta">${U.badge(STATUS, r.status)}<span>طلب ${h(r.ref_no)}</span>${r.membership_no ? `<span>عضوية ${h(r.membership_no)}</span>` : ""}<span>سُجلت ${U.date(r.created_at)}</span></div></header><div class="in"></div><footer></footer></aside>`);
@@ -140,11 +140,11 @@
       inn.innerHTML = `${dup.length ? `<p class="dup"><b>تحقق من التكرار:</b> الرقم الوطني نفسه مسجل أيضًا في ${dup.map(x => `«${h(x.data.name)}» (${h(x.ref_no)})`).join("، ")}.</p>` : ""}${r.admin_note ? `<p style="background:#dfe8f7;padding:10px 14px;border-radius:6px"><b>آخر ملاحظة:</b> ${h(r.admin_note)}</p>` : ""}${STEPS.map(s => `<h3>${h(s.title)}</h3><dl>${s.fields.map(f => `<dt>${h(f.label)}</dt><dd>${f.type === "gps" && g ? `<a href="${g}" target="_blank" rel="noopener">فتح في الخريطة</a>` : h(U.show(f, d))}${f.k === "license_expiry" ? " " + U.badge(LICENSE, U.license(d)) : ""}</dd>`).join("")}</dl>`).join("")}<h3>الصور</h3><div class="pics">${PHOTOS.some(p => d[p.k]) ? "" : "لم تُرفق صور."}</div><h3>سجل القرارات</h3><ul class="log"><li>جارٍ التحميل…</li></ul>`;
       PHOTOS.forEach(async p => { if (!d[p.k]) return; try { const u = await NJApi.photoUrl(id, p.k, d[p.k]); if (/^(https?:|data:image\/)/.test(u)) inn.querySelector(".pics").insertAdjacentHTML("beforeend", `<figure><a href="${h(u)}" target="_blank" rel="noopener"><img src="${h(u)}" alt="${h(p.label)}"></a><figcaption>${h(p.label)}</figcaption></figure>`); } catch { inn.querySelector(".pics").insertAdjacentHTML("beforeend", `<p>تعذر تحميل ${h(p.label)}</p>`); } });
       NJApi.events(id).then(ev => { inn.querySelector(".log").innerHTML = ev.length ? ev.map(e => `<li>${e.from_status ? U.badge(STATUS, e.from_status) + " ثم " : ""}${U.badge(STATUS, e.to_status)} <small>${h(e.by_name || "")}، ${U.date(e.at)}</small>${e.note ? `<br>${h(e.note)}` : ""}</li>`).join("") : "<li>لم يصدر قرار بعد.</li>"; }).catch(() => { inn.querySelector(".log").innerHTML = "<li>تعذر تحميل السجل.</li>"; });
-      ft.innerHTML = canEdit() ? `${r.status !== "approved" ? `<button class="btn" data-x="ok">اعتماد الورشة</button>` : ""}<button class="btn ghost" data-x="info">طلب استكمال</button>${r.status !== "rejected" ? `<button class="btn danger" data-x="no">رفض</button>` : ""}<button class="btn ghost" data-x="edit">تعديل</button><button class="btn ghost" data-x="print">طباعة</button>${r.status === "rejected" ? `<button class="btn danger" data-x="del">حذف نهائي</button>` : ""}` : `<button class="btn ghost" data-x="print">طباعة</button>`;
+      ft.innerHTML = canEdit() ? `${r.status !== "approved" ? `<button class="btn" data-x="ok">اعتماد الورشة</button>` : `<button class="btn honey" data-x="cert">إصدار شهادة الاعتماد</button>`}<button class="btn ghost" data-x="info">طلب استكمال</button>${r.status !== "rejected" ? `<button class="btn danger" data-x="no">${r.status === "approved" ? "إلغاء الاعتماد" : "رفض"}</button>` : ""}<button class="btn ghost" data-x="edit">تعديل</button><button class="btn ghost" data-x="print">طباعة</button>${r.status === "rejected" ? `<button class="btn danger" data-x="del">حذف نهائي</button>` : ""}` : `<button class="btn ghost" data-x="print">طباعة</button>`;
     }
     function note(st) {
-      const no = st === "rejected";
-      ft.innerHTML = `<div class="field" style="width:100%;margin:0"><label class="l" for="nt">${no ? "سبب الرفض" : "ما المطلوب استكماله؟"}</label><textarea id="nt" rows="2" maxlength="400"></textarea><p class="err" role="alert"></p><small>تظهر هذه الملاحظة لصاحب الورشة في التطبيق.</small></div><button class="btn ${no ? "danger" : ""}" data-x="send">${no ? "تأكيد الرفض" : "إرسال الطلب"}</button><button class="btn ghost" data-x="back">إلغاء</button>`;
+      const no = st === "rejected", was = r.status === "approved";
+      ft.innerHTML = `<div class="field" style="width:100%;margin:0"><label class="l" for="nt">${no ? (was ? "سبب إلغاء الاعتماد" : "سبب الرفض") : "ما المطلوب استكماله؟"}</label><textarea id="nt" rows="2" maxlength="400"></textarea><p class="err" role="alert"></p><small>تظهر هذه الملاحظة لصاحب الورشة في التطبيق.</small></div><button class="btn ${no ? "danger" : ""}" data-x="send">${no ? (was ? "تأكيد إلغاء الاعتماد" : "تأكيد الرفض") : "إرسال الطلب"}</button><button class="btn ghost" data-x="back">إلغاء</button>`;
       ft.dataset.st = st; ft.querySelector("textarea").focus();
     }
     function edit() {
@@ -155,13 +155,44 @@
     ft.onclick = e => {
       const x = e.target.closest("[data-x]")?.dataset.x; if (!x) return;
       if (x === "ok") act(() => NJApi.setStatus(id, "approved", ""), "تم اعتماد الورشة");
+      if (x === "cert") certificate(r);
       if (x === "info") note("needs_info"); if (x === "no") note("rejected"); if (x === "edit") edit(); if (x === "back") { inn.onclick = inn.oninput = null; view(); }
-      if (x === "send") { const v = ft.querySelector("textarea").value.trim(); if (!v) { ft.querySelector(".err").textContent = "اكتب ملاحظة ليعرف صاحب الورشة المطلوب"; return; } act(() => NJApi.setStatus(id, ft.dataset.st, v), ft.dataset.st === "rejected" ? "تم رفض الطلب" : "تم إرسال طلب الاستكمال"); }
+      if (x === "send") { const v = ft.querySelector("textarea").value.trim(); if (!v) { ft.querySelector(".err").textContent = "اكتب ملاحظة ليعرف صاحب الورشة المطلوب"; return; } act(() => NJApi.setStatus(id, ft.dataset.st, v), ft.dataset.st === "rejected" ? (r.status === "approved" ? "تم إلغاء الاعتماد" : "تم رفض الطلب") : "تم إرسال طلب الاستكمال"); }
       if (x === "save") { const er = NJForm.validate(FIELDS, ft.nd), k = Object.keys(er); FIELDS.forEach(f => { const w = inn.querySelector(`[data-field="${f.k}"]`); w.classList.toggle("bad", !!er[f.k]); w.querySelector(".err").textContent = er[f.k] || ""; }); if (k[0]) return inn.querySelector(`[data-field="${k[0]}"]`).scrollIntoView({ block: "center" }); act(() => NJApi.saveData(id, ft.nd), "تم حفظ التعديلات"); }
       if (x === "del" && confirm(`سيُحذف ملف «${d.name}» نهائيًا ولا يمكن استرجاعه. هل تريد الحذف؟`)) act(() => NJApi.remove(id), "تم حذف الملف");
       if (x === "print") { document.body.classList.add("rec"); window.print(); document.body.classList.remove("rec"); }
     };
     view();
+  }
+
+  /* ---------- شهادة الاعتماد ---------- */
+  async function certificate(r) {
+    const d = r.data, L = NJApi.store, today = U.today();
+    let on = r.updated_at; try { on = ((await NJApi.events(r.id)).find(e => e.to_status === "approved") || { at: on }).at; } catch {}
+    document.body.insertAdjacentHTML("beforeend", `<div class="cw" role="dialog" aria-modal="true" aria-label="شهادة الاعتماد"><form class="cbar"><h2>شهادة اعتماد</h2>
+      <label>اسم رئيس النقابة<input class="inp" id="cp1" maxlength="60" value="${h(L.get("nj_chair") || "")}" placeholder="يُطبع تحت التوقيع"></label>
+      <label>صالحة حتى (اختياري)<input class="inp" id="cp2" type="date" min="${today}"></label>
+      <label>الختم<select class="inp" id="cp3"><option value="1">ختم النقابة مطبوع</option><option value="">مكان فارغ للختم اليدوي</option></select></label>
+      <button class="btn honey">طباعة أو حفظ PDF</button><button type="button" class="btn ghost" id="cx">إغلاق</button></form><div class="cpv"><article class="cert"></article></div></div>`);
+    const Wd = document.querySelector(".cw"), v = i => Wd.querySelector(i).value.trim(), art = Wd.querySelector(".cert");
+    if (L.get("nj_seal") === "0") Wd.querySelector("#cp3").value = "";
+    const draw = () => {
+      art.innerHTML = `<div class="cside"></div><div class="cside l"></div><div class="cin"><div class="ctop"><img src="../logo/logo-horizontal.svg" alt="نقابة النجارين طرابلس"><img class="flag" src="../shared/flag-libya.svg" alt="علم ليبيا"></div>
+        <h1>شهادة اعتماد ورشة</h1><p>تشهد نقابة النجارين – طرابلس بأن</p><div class="cname ${d.name.length > 32 ? "long" : ""}">${h(d.name)}</div>
+        <p>لصاحبها <b>${h(d.owner)}</b>${d.municipality && d.municipality !== "أخرى" ? `، بلدية <b>${h(d.municipality)}</b>` : ""}<br>مسجلة ومعتمدة لدى النقابة، وقد مُنحت هذه الشهادة بناءً على ذلك.</p>
+        <dl><div><dt>رقم العضوية</dt><dd>${h(r.membership_no || r.ref_no)}</dd></div><div><dt>النشاط</dt><dd>${h((d.activities || []).slice(0, 2).join("، ") || "النجارة")}</dd></div><div><dt>تاريخ الاعتماد</dt><dd>${U.date(on)}</dd></div>${v("#cp2") ? `<div><dt>صالحة حتى</dt><dd>${U.date(v("#cp2"))}</dd></div>` : ""}</dl>
+        <div class="cfoot"><div class="csig"><span>رئيس النقابة</span><b>${h(v("#cp1"))}</b></div><div class="cseal">${v("#cp3") ? `<img src="../logo/seal.svg" alt="ختم النقابة">` : `<span>مكان الختم</span>`}</div><div class="csig"><span>تاريخ الإصدار</span><b>${U.date(today)}</b></div></div>
+        ${NJApi.live ? "" : `<div class="cdemo">نموذج تجريبي</div>`}</div>`;
+    };
+    const fit = () => { art.style.zoom = Math.min(1, (Wd.querySelector(".cpv").clientWidth - 40) / 1123); };
+    draw(); fit(); addEventListener("resize", fit); Wd.oninput = draw;
+    const end = () => { removeEventListener("resize", fit); Wd.remove(); document.onkeydown = e => { if (e.key === "Escape") close(); }; };
+    Wd.querySelector("#cx").onclick = end; document.onkeydown = e => { if (e.key === "Escape") end(); };
+    Wd.querySelector("form").onsubmit = async e => {
+      e.preventDefault(); L.set("nj_chair", v("#cp1")); L.set("nj_seal", v("#cp3") ? "1" : "0");
+      await Promise.all([...art.querySelectorAll("img")].map(i => i.decode().catch(() => {})));
+      const t = document.title; document.title = `شهادة اعتماد ${r.membership_no || ""} ${d.name}`; document.body.classList.add("crt"); window.print(); document.body.classList.remove("crt"); document.title = t;
+    };
   }
 
   /* ---------- التقارير ---------- */
